@@ -7,19 +7,25 @@ import com.lapissea.dfs.io.instancepipe.StructPipe;
 import com.lapissea.dfs.logging.AverageDouble;
 import com.lapissea.dfs.logging.Log;
 import com.lapissea.dfs.objects.ChunkPointer;
+import com.lapissea.dfs.objects.CollectionInfo;
+import com.lapissea.dfs.objects.CollectionInfoAnalysis;
 import com.lapissea.dfs.objects.Reference;
 import com.lapissea.dfs.type.field.IOField;
 import com.lapissea.dfs.type.field.fields.CollectionAdapter;
 import com.lapissea.dfs.type.field.fields.RefField;
+import com.lapissea.dfs.type.field.fields.reflection.DynamicCollectionSupport;
+import com.lapissea.dfs.type.field.fields.reflection.DynamicSupport;
 import com.lapissea.dfs.type.field.fields.reflection.IOFieldInlineObject;
 import com.lapissea.dfs.type.field.fields.reflection.InstanceCollection;
-import com.lapissea.util.NotImplementedException;
+import com.lapissea.util.ShouldNeverHappenError;
 import com.lapissea.util.TextUtil;
 import com.lapissea.util.UtilL;
 import com.lapissea.util.function.UnsafeConsumer;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
 
@@ -202,17 +208,13 @@ public class MemoryWalker{
 		}
 		
 		var res = walkSteps(f, plan);
-		if(hasResult(res)) return res;
-		
-		if(plan.unmanagedRest){
+		if(!hasResult(res) && plan.unmanagedRest){
 			res = walkDynamicFields(f);
-			if(hasResult(res)) return res;
 		}
+		if(!hasResult(res)) res = CONTINUE;
 		
-		if(f.inlineDirty){
-			return CONTINUE|SAVE;
-		}
-		return CONTINUE;
+		// A deferred save still needs to reach the parent
+		return f.inlineDirty && !shouldHolderCopy(res)? res|SAVE : res;
 	}
 	
 	@SuppressWarnings("unchecked")
@@ -297,7 +299,7 @@ public class MemoryWalker{
 				}
 				case INLINE -> walkInline(f, field, unmanagedField);
 				case COLLECTION -> walkCollection(f, (InstanceCollection.InlineField<T, ?, ?>)field);
-				default -> throw new NotImplementedException(String.valueOf(kind));
+				default -> throw new ShouldNeverHappenError("Not a pointer step: " + kind);
 			};
 		}catch(MemoryWalkIOFail e){
 			e.add(f.instance);
@@ -331,27 +333,27 @@ public class MemoryWalker{
 			var flow = walkChunk(ref.getPtr().dereference(provider));
 			switch(flow){
 				case CONTINUE -> { }
-				// CONTINUE also gets set here when a save was deferred
-				case END -> { return END|(f.inlineDirty? CONTINUE : 0); }
+				case END -> { return END; }
 				default -> throw failFlow(flow);
 			}
 		}
 		
 		if(!isInstance){
-			// A generic reference can hold any value, so only the value itself tells if it is an instance
-			if(dynamic) return walkDynamicReferenced(f, refField, ref);
-			return NO_RESULT;
+			if(refField.typeFlag(IOField.HAS_NO_POINTERS_FLAG)) return NO_RESULT;
+			return walkDynamicReferenced(f, refField, ref);
 		}
 		if(!dynamic && !Struct.canUnknownHavePointers(refField.getType())) return NO_RESULT;
 		
 		var instRefField = (RefField<T, T> & RefField.Inst<T, T>)refField;
 		
-		var res = walkStruct(instRefField.get(f.ioPool, f.instance), ref, instRefField.getReferencedPipe(f.instance), false, f.parentHolder);
-		
-		if(shouldSave(res)){
-			throw new NotImplementedException("Saving a referenced instance is not implemented yet");//TODO
+		return walkOwnChunk(instRefField.get(f.ioPool, f.instance), ref, instRefField.getReferencedPipe(f.instance), f.parentHolder);
+	}
+	
+	private <T extends IOInstance<T>> int walkOwnChunk(T instance, Reference reference, StructPipe<T> pipe, PointerRecord.Holder holder) throws IOException{
+		var res = walkStruct(instance, reference, pipe, false, holder);
+		if(DEBUG_VALIDATION && getDataAction(res) != 0){
+			throw new ShouldNeverHappenError("Instance in its chunk handed save to the parent: " + res);
 		}
-		
 		return flowToResult(res);
 	}
 	
@@ -362,25 +364,143 @@ public class MemoryWalker{
 	@SuppressWarnings({"unchecked", "rawtypes"})
 	private <T extends IOInstance<T>> int walkDynamicReferenced(Frame<T> f, RefField<T, ?> refField, Reference ref) throws IOException{
 		var value = refField.get(f.ioPool, f.instance);
+		
 		if(value instanceof IOInstance.Unmanaged unmanaged){
 			return walkDynamicUnmanaged(f, refField, unmanaged);
 		}
-		if(!(value instanceof IOInstance instance)) return NO_RESULT;
 		
-		StructPipe pipe = StandardStructPipe.of(instance.getThisStruct());
+		if(value instanceof IOInstance instance){
+			StructPipe pipe = StandardStructPipe.of(instance.getThisStruct());
+			return walkOwnChunk(instance, ref, pipe, f.parentHolder);
+		}
 		
-		var res = walkStruct(instance, ref, pipe, false, f.parentHolder);
+		var info = value == null? null : CollectionInfoAnalysis.analyze(value);
+		if(info == null) return NO_RESULT;
 		
-		if(shouldSave(res)){
-			throw new NotImplementedException("Saving a referenced instance is not implemented yet");//TODO
+		var res = walkCollectionValues(f, refField, value, info, ref, 0);
+		if(getDataAction(res) != 0){
+			var saved = value;
+			
+			if(shouldHolderCopy(res)){
+				saved = f.parentHolder.value;
+				f.parentHolder.value = null;
+				
+				if(!refField.isReadOnly() && f.pipe.getSpecificFields().contains(refField)){
+					((IOField<T, Object>)refField).set(f.ioPool, f.instance, saved);
+				}
+			}
+			
+			try(var io = refField.getReference(f.instance).io(provider)){
+				DynamicSupport.writeValue(provider, io, saved);
+				io.trim();
+			}
 		}
 		return flowToResult(res);
 	}
 	
 	/**
-	 * Elements of an inline collection are written back to back, each one maybe after a header.
-	 * A replaced element goes back in to the collection, and like any inline change it saves the whole instance.
+	 * Walks the values of an array or list kept in a dynamic value, nested collections included.
+	 * The elements have no frame of their own to save through, so a change is returned to the holder of the collection.
+	 *
+	 * @param location the chunk the collection is stored in
+	 * @param start    offset of the collection in location
+	 * @return a walk result. {@link #HOLDER_COPY} leaves a replacement collection in the frame's parent holder
 	 */
+	@SuppressWarnings({"unchecked"})
+	private <T extends IOInstance<T>> int walkCollectionValues(
+		Frame<T> f, IOField<T, ?> field, Object collection, CollectionInfo info, Reference location, long start
+	) throws IOException{
+		var valuesStart = DynamicCollectionSupport.pointerValuesStart(provider, info);
+		if(valuesStart == -1) return CONTINUE;
+		
+		var current = collection;
+		var dirty   = false;
+		var offset  = start + valuesStart;
+		
+		var elements = collection instanceof Object[] arr? Arrays.asList(arr) : (List<Object>)collection;
+		for(int i = 0; i<elements.size(); i++){
+			var element = elements.get(i);
+			if(element == null) continue;
+			offset += DynamicCollectionSupport.valueHeaderSize(provider, info, element);
+			
+			var res = walkCollectionValue(f, field, element, location, offset);
+			if(shouldHolderCopy(res)){
+				element = f.parentHolder.value;
+				f.parentHolder.value = null;
+				current = withElement(current, info, i, element);
+				res = (res&(~DATA_MASK))|SAVE;
+			}
+			dirty |= shouldSave(res);
+			
+			switch(getFlow(res)){
+				case CONTINUE -> { }
+				case END -> { return finishCollection(f, collection, current, dirty, END); }
+				default -> throw failFlow(res);
+			}
+			offset += DynamicSupport.calcSize(provider, element);
+		}
+		return finishCollection(f, collection, current, dirty, CONTINUE);
+	}
+	
+	@SuppressWarnings({"unchecked", "rawtypes"})
+	private <T extends IOInstance<T>> int walkCollectionValue(Frame<T> f, IOField<T, ?> field, Object element, Reference location, long offset) throws IOException{
+		var at = location.addOffset(offset);
+		
+		if(element instanceof IOInstance.Unmanaged unmanaged){
+			var ptr    = unmanaged.getPointer();
+			var noio   = getNoIO(f.instance, unmanaged, field);
+			var logRes = pointerRecord.log(at, f.instance, noio, ptr.makeReference(), f.holder);
+			checkResult(logRes);
+			
+			if(shouldHolderCopy(logRes)){
+				throw new UnsupportedOperationException("An unmanaged value can not be replaced");
+			}
+			if(getFlow(logRes) == END){
+				return logRes;
+			}
+			if(walkChunk(ptr.dereference(provider)) == END){
+				return getDataAction(logRes)|END;
+			}
+			
+			var res = walkOwnChunk(unmanaged, unmanaged.getPointer().makeReference(), unmanaged.getPipe(), f.parentHolder);
+			return getDataAction(logRes)|(res == END? END : CONTINUE);
+		}
+		
+		if(element instanceof IOInstance instance){
+			if(!instance.getThisStruct().getCanHavePointers()) return CONTINUE;
+			return walkStruct(instance, at, StandardStructPipe.of(instance.getThisStruct()), true, f.parentHolder);
+		}
+		
+		var nested = CollectionInfoAnalysis.analyze(element);
+		if(nested == null) return CONTINUE;
+		
+		return walkCollectionValues(f, field, element, nested, location, offset);
+	}
+	
+	@SuppressWarnings("unchecked")
+	private static Object withElement(Object collection, CollectionInfo info, int index, Object element){
+		if(collection instanceof Object[] arr){
+			arr[index] = element;
+			return arr;
+		}
+		var list = (List<Object>)collection;
+		if(!(info instanceof CollectionInfo.ListInfo l && l.isUnmodifiable())){
+			list.set(index, element);
+			return list;
+		}
+		var copy = new ArrayList<>(list);
+		copy.set(index, element);
+		return List.copyOf(copy);
+	}
+	
+	private <T extends IOInstance<T>> int finishCollection(Frame<T> f, Object original, Object current, boolean dirty, int flow){
+		if(current != original){
+			f.parentHolder.value = current;
+			return HOLDER_COPY|flow;
+		}
+		return (dirty? SAVE : 0)|flow;
+	}
+	
 	@SuppressWarnings({"unchecked", "rawtypes"})
 	private <T extends IOInstance<T>> int walkCollection(Frame<T> f, InstanceCollection.InlineField<T, ?, ?> field) throws IOException{
 		var collection = field.get(f.ioPool, f.instance);
@@ -437,7 +557,14 @@ public class MemoryWalker{
 			return walkDynamicUnmanaged(f, field, valueInstance);
 		}
 		
-		if(!(value instanceof IOInstance fieldValueInstance)) return NO_RESULT;
+		if(!(value instanceof IOInstance fieldValueInstance)){
+			var info = CollectionInfoAnalysis.analyze(value);
+			if(info == null) return NO_RESULT;
+			
+			var res   = walkCollectionValues(f, field, value, info, f.reference, f.offset);
+			var saved = shouldHolderCopy(res)? f.parentHolder.value : value;
+			return handleResult(f.ioPool, f.instance, f.pipe, f.inlinedParent, f.reference, (IOField<T, Object>)field, saved, res, f.parentHolder);
+		}
 		if(!fieldValueInstance.getThisStruct().getCanHavePointers()) return NO_RESULT;
 		
 		StructPipe instancePipe = getPipe(unmanagedField, f.instance, field, f.pipe, fieldValueInstance);
@@ -468,16 +595,7 @@ public class MemoryWalker{
 			default -> throw failFlow(flow);
 		}
 		
-		var res = walkStruct(valueInstance, valueInstance.getPointer().makeReference(), valueInstance.getPipe(), false, f.parentHolder);
-		
-		if(shouldSave(res)){
-			throw new NotImplementedException("Saving a dynamic unmanged instance is not implemented yet");//TODO
-		}
-		return switch(res&FLOW_MASK){
-			case CONTINUE -> NO_RESULT;
-			case END -> END;
-			default -> throw new NotImplementedException(String.valueOf(res&FLOW_MASK));
-		};
+		return walkOwnChunk(valueInstance, valueInstance.getPointer().makeReference(), valueInstance.getPipe(), f.parentHolder);
 	}
 	
 	@SuppressWarnings({"unchecked", "rawtypes"})
@@ -485,15 +603,6 @@ public class MemoryWalker{
 		Class<?> type       = field.getAccessor().getType();
 		var      isInstance = field.typeFlag(IOField.IO_INSTANCE_FLAG);
 		
-		if(type.isArray()){
-			var component = type.componentType();
-			if(IOInstance.isInstance(component)){
-				return walkInlineArray(f, field, component, unmanagedField);
-			}
-			if(SupportedPrimitive.isAny(component) || component == String.class){
-				return NO_RESULT;
-			}
-		}
 		if(isInstance){
 			var fieldValue = (IOInstance<?>)field.get(f.ioPool, f.instance);
 			if(fieldValue == null) return NO_RESULT;
@@ -514,31 +623,6 @@ public class MemoryWalker{
 		}
 		
 		throw new RuntimeException(TextUtil.toString("unmanaged walk type:", type.toString(), field.getAccessor()));
-	}
-	
-	@SuppressWarnings({"unchecked", "rawtypes"})
-	private <T extends IOInstance<T>> int walkInlineArray(Frame<T> f, IOField<T, ?> field, Class<?> component, boolean unmanagedField) throws IOException{
-		if(!Struct.canUnknownHavePointers(component)){
-			return NO_RESULT;
-		}
-		var array = (IOInstance<?>[])field.get(f.ioPool, f.instance);
-		if(array == null || array.length == 0) return NO_RESULT;
-		StructPipe pip = getPipe(unmanagedField, f.instance, field, f.pipe, array[0]);
-		
-		for(IOInstance<?> inst : array){
-			var res = walkStruct((T)inst, f.reference.addOffset(f.offset), pip, true, f.parentHolder);
-			if(shouldSave(res)){
-				throw new NotImplementedException("Saving an array of instances is not implemented yet");//TODO
-			}
-			switch(getFlow(res)){
-				case CONTINUE -> { }
-				case END -> { return END; }
-				default -> throw failFlow(res);
-			}
-			// The field's own size is added on top of these once the step ends
-			f.offset += pip.calcUnknownSize(provider, inst, WordSpace.BYTE);
-		}
-		return NO_RESULT;
 	}
 	
 	/**
@@ -579,7 +663,11 @@ public class MemoryWalker{
 		return new RefField.NoIO<>(field.getAccessor(), field.getSizeDescriptor()){
 			@Override
 			protected Set<TypeFlag> computeTypeFlags(){
-				throw NotImplementedException.infer();//TODO: implement .computeTypeFlags()
+				var flags = EnumSet.noneOf(TypeFlag.class);
+				for(var flag : TypeFlag.values()){
+					if(field.typeFlag(flag)) flags.add(flag);
+				}
+				return flags;
 			}
 			@Override
 			public void setReference(T inst, Reference newRef) throws IOException{

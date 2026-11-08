@@ -113,6 +113,7 @@ public abstract class CollectionInfoAnalysis{
 				constType = List.class;
 			}else{
 				layout = Struct.tryOf(constClass).filter(s -> !(s instanceof Struct.Unmanaged)).map(s -> {
+					s.waitForStateDone();
 					return switch(IOFieldTools.minWordSpace(s.getFields())){
 						case BIT -> Layout.STRUCT_OF_ARRAYS;
 						case BYTE -> Layout.STRIPED;

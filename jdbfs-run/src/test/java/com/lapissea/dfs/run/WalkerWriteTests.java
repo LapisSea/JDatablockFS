@@ -22,8 +22,10 @@ import org.testng.annotations.Test;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HexFormat;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Predicate;
@@ -181,6 +183,7 @@ public class WalkerWriteTests{
 		private final int          chosen;
 		private final ChunkPointer far;
 		private final DataProvider provider;
+		private final int          endAt;
 		final         List<String> events = new ArrayList<>();
 		/**
 		 * The chunk whose pointer got moved and where it got moved to, if anything moved
@@ -188,10 +191,15 @@ public class WalkerWriteTests{
 		ChunkPointer relocatedFrom, relocatedTo;
 		
 		ScriptedRecord(Mode mode, int chosen, ChunkPointer far, DataProvider provider){
+			this(mode, chosen, far, provider, -1);
+		}
+		/** @param endAt a later event that ends the walk, or -1 */
+		ScriptedRecord(Mode mode, int chosen, ChunkPointer far, DataProvider provider, int endAt){
 			this.mode = mode;
 			this.chosen = chosen;
 			this.far = far;
 			this.provider = provider;
+			this.endAt = endAt;
 		}
 		static ScriptedRecord observer(){
 			return new ScriptedRecord(Mode.END_AT, Integer.MAX_VALUE, null, null);
@@ -214,6 +222,9 @@ public class WalkerWriteTests{
 			return new Reference(copy.getPtr(), ref.getOffset());
 		}
 		
+		private boolean isEnd(){
+			return events.size() - 1 == endAt;
+		}
 		private boolean isChosen(){
 			return events.size() - 1 == chosen;
 		}
@@ -224,6 +235,7 @@ public class WalkerWriteTests{
 		@Override
 		public <T extends IOInstance<T>> int log(Reference instanceReference, T instance, RefField<T, ?> field, Reference valueReference, Holder holder) throws IOException{
 			events.add("ref " + instanceReference + " " + instance.getClass().getSimpleName() + "#" + field.getName() + " -> " + valueReference);
+			if(isEnd()) return END;
 			if(!isChosen()) return CONTINUE;
 			if(mode.rewrite){
 				field.setReference(instance, mode.relocates()? copyFar(valueReference) : valueReference);
@@ -233,6 +245,7 @@ public class WalkerWriteTests{
 		@Override
 		public <T extends IOInstance<T>> int logChunkPointer(Reference instanceReference, T instance, IOField<T, ChunkPointer> field, ChunkPointer value, Holder holder){
 			events.add("ptr " + instanceReference + " " + instance.getClass().getSimpleName() + "#" + field.getName() + " -> " + value);
+			if(isEnd()) return END;
 			if(!isChosen()) return CONTINUE;
 			if(mode.rewrite){
 				// A chunk's next pointer is part of the chain, so it only gets rewritten in place
@@ -382,14 +395,51 @@ public class WalkerWriteTests{
 			assertThat(after.bytes).as(ctx + " stored bytes").isEqualTo(base.bytes);
 			assertThat(after.data).as(ctx + " reopened data").isEqualTo(base.data);
 		}else{
-			// Placed pointers are unique, so every report of the moved one comes from the same storage
-			var expected = targets(base.events, owned).stream().map(t -> relocateTarget(t, from, to)).sorted().toList();
-			assertThat(expected).as(ctx + " expected pointers").isNotEqualTo(targets(base.events, owned));
-			assertThat(targets(after.events, owned)).as(ctx + " pointers of a later walk").isEqualTo(expected);
-			assertThat(unrelocate(after.data, to, from)).as(ctx + " reopened data, with the move undone").isEqualTo(base.data);
+			assertRelocated(ctx, base, after, owned, from, to);
 		}
 	}
 	
+	private static void assertRelocated(String ctx, Snapshot base, Snapshot after, Predicate<String> owned, ChunkPointer from, ChunkPointer to){
+		// Placed pointers are unique, so every report of the moved one comes from the same storage
+		var expected = targets(base.events, owned).stream().map(t -> relocateTarget(t, from, to)).sorted().toList();
+		assertThat(expected).as(ctx + " expected pointers").isNotEqualTo(targets(base.events, owned));
+		assertThat(targets(after.events, owned)).as(ctx + " pointers of a later walk").isEqualTo(expected);
+		assertThat(unrelocate(after.data, to, from)).as(ctx + " reopened data, with the move undone").isEqualTo(base.data);
+	}
+	
+	/** Far enough past a moved reference to leave the instance that deferred its save, and that instance's parents */
+	private static final int DEFERRED_WINDOW = 6;
+	
+	/**
+	 * Moves each owned reference and continues, then ends the walk at each of the events that follow.
+	 * A save an inline instance deferred to its parent must not be lost when the walk ends before the parent is reached.
+	 *
+	 * @return how many runs were checked
+	 */
+	static int checkDeferredSaves(String context, FixtureSource source, Predicate<String> owned) throws IOException{
+		var base = observe(source.build());
+		int runs = 0;
+		for(int w = 0; w<base.events.size(); w++){
+			var events = base.events.get(w);
+			for(int k = 0; k<events.size(); k++){
+				if(!events.get(k).startsWith("ref ") || !owned.test(events.get(k))) continue;
+				for(int j = k + 1; j<Math.min(events.size(), k + 1 + DEFERRED_WINDOW); j++){
+					var ctx = context + " walk " + w + " moved at " + k + " (" + events.get(k) + ") ended at " + j + " (" + events.get(j) + ")";
+					var fix = source.build();
+					var rec = new ScriptedRecord(Mode.RELOCATE_AT, k, fix.far(), fix.cluster(), j);
+					try{
+						fix.walk(w, rec);
+					}catch(Throwable e){
+						throw new AssertionError(ctx + ": walk failed", e);
+					}
+					assertRelocated(ctx, base, observe(fix), owned, rec.relocatedFrom, rec.relocatedTo);
+					runs++;
+				}
+			}
+		}
+		return runs;
+	}
+
 	private static ChunkPointer alloc(Cluster c, List<ChunkPointer> targets) throws IOException{
 		var ptr = AllocateTicket.bytes(24).submit(c).getPtr();
 		targets.add(ptr);
@@ -493,6 +543,332 @@ public class WalkerWriteTests{
 	void scriptedWalks() throws IOException{
 		var runs = checkScripted("fixture", WalkerWriteTests::build, WalkerWriteTests::isFixtureEvent, e -> true);
 		assertThat(runs).as("the fixture must report pointers").isGreaterThan(30*Mode.values().length);
+	}
+	
+	@IOValue
+	public static class GenericHolder extends IOInstance.Managed<GenericHolder>{
+		@IOValue.Generic
+		@IONullability(NULLABLE)
+		private Object value;
+		public GenericHolder(){ }
+		GenericHolder(Object value){ this.value = value; }
+	}
+	
+	@IOValue
+	public static class GenericRefHolder extends IOInstance.Managed<GenericRefHolder>{
+		@IOValue.Generic
+		@IOValue.Reference
+		@IONullability(NULLABLE)
+		private Object value;
+		public GenericRefHolder(){ }
+		GenericRefHolder(Object value){ this.value = value; }
+	}
+	
+	interface CollectionShape{
+		Object make(ChunkPointer ptr);
+	}
+	
+	interface CollectionStore{
+		void store(Cluster cluster, Object value) throws IOException;
+	}
+	
+	private static byte[] marked(){
+		var data = new byte[24];
+		Arrays.fill(data, (byte)0x5A);
+		return data;
+	}
+	
+	@org.testng.annotations.DataProvider
+	Object[][] collectionShapes(){
+		var shapes = new LinkedHashMap<String, CollectionShape>();
+		shapes.put("array", p -> new Payload[]{new Payload(1, ChunkPointer.NULL), new Payload(2, p)});
+		shapes.put("array of read only", p -> new Pinned[]{new Pinned(1, p, "pinned")});
+		shapes.put("list", p -> new ArrayList<>(List.of(new Payload(2, p))));
+		shapes.put("unmodifiable list", p -> List.of(new Pinned(1, p, "pinned")));
+		shapes.put("mixed with nulls", p -> new Object[]{"text", null, new Payload(2, p), 7L});
+		shapes.put("nested", p -> new Payload[][]{{new Payload(1, ChunkPointer.NULL)}, {new Payload(2, p)}});
+		shapes.put("holder in array", p -> new GenericHolder[]{new GenericHolder(new Payload[]{new Payload(2, p)})});
+		var stores = new LinkedHashMap<String, CollectionStore>();
+		stores.put("inline generic", (c, v) -> c.roots().provide("holder", new GenericHolder(v)));
+		stores.put("referenced generic", (c, v) -> {
+			var holder = new GenericRefHolder(v);
+			try(var io = AllocateTicket.bytes(64).submit(c).io()){
+				StandardStructPipe.of(GenericRefHolder.class).write(c, io, holder);
+			}
+			ContiguousIOList<GenericRefHolder> list = c.roots().request("holders", ContiguousIOList.class, GenericRefHolder.class);
+			list.add(holder);
+		});
+		stores.put("object list element", (c, v) -> {
+			ContiguousIOList<Object> list = c.roots().request("objects", ContiguousIOList.class, Object.class);
+			list.add(v);
+		});
+var result = new ArrayList<Object[]>();
+		for(var shape : shapes.entrySet()){
+			for(var store : stores.entrySet()){
+				result.add(new Object[]{shape.getKey() + " in " + store.getKey(), shape.getValue(), store.getValue()});
+			}
+		}
+		return result.toArray(Object[][]::new);
+	}
+	
+	/** The reported location of an element must be where that element is stored, past any collection and type headers */
+	@Test(dataProvider = "collectionShapes")
+	void reportedElementLocationsMatchStoredData(String name, CollectionShape shape, CollectionStore store) throws Exception{
+		var c      = Cluster.emptyMem();
+		var target = AllocateTicket.bytes(24).submit(c).getPtr();
+		store.store(c, shape.make(target));
+		
+		var located = new ArrayList<Reference>();
+		var rec = new MemoryWalker.PointerRecord(){
+			@Override
+			public <T extends IOInstance<T>> int log(Reference instanceReference, T instance, RefField<T, ?> field, Reference valueReference, Holder holder){
+				return CONTINUE;
+			}
+			@Override
+			public <T extends IOInstance<T>> int logChunkPointer(Reference instanceReference, T instance, IOField<T, ChunkPointer> field, ChunkPointer value, Holder holder) throws IOException{
+				if(value.equals(target)){
+					located.add(instanceReference);
+					var stored = instanceReference.readNew(c, StandardStructPipe.of((Class<T>)instance.getClass()), null);
+					assertThat(stored).as(name + " element stored at " + instanceReference).isEqualTo(instance);
+				}
+				return CONTINUE;
+			}
+		};
+		c.rootWalker(rec, false).walk();
+		assertThat(located).as(name + " target pointer must be reported").isNotEmpty();
+	}
+	
+	/** A chunk only reachable through a collection in a dynamic value must not be mistaken for garbage */
+	@Test(dataProvider = "collectionShapes")
+	void defragmentKeepsChunksHeldByDynamicCollections(String name, CollectionShape shape, CollectionStore store) throws Exception{
+		var c      = Cluster.emptyMem();
+		var target = AllocateTicket.bytes(24).submit(c);
+		try(var io = target.io()){
+			io.write(marked());
+		}
+		store.store(c, shape.make(target.getPtr()));
+		
+		var seen = new ArrayList<ChunkPointer>();
+		c.rootWalker(MemoryWalker.PointerRecord.of(r -> seen.add(r.getPtr())), false).walk();
+		assertThat(seen).as(name + " reported pointers").contains(target.getPtr());
+		
+		for(int i = 0; i<20; i++){
+			c.getMemoryManager().free(AllocateTicket.bytes(40).submit(c));
+		}
+		c.defragment();
+		
+		ContiguousIOList<Long> noise = c.roots().request("noise", ContiguousIOList.class, Long.class);
+		for(long i = 0; i<200; i++) noise.add(0x1111111111111111L);
+		
+		var moved = new ArrayList<ChunkPointer>();
+		c.rootWalker(MemoryWalker.PointerRecord.of(r -> moved.add(r.getPtr())), false).walk();
+		var checked = 0;
+		for(var ptr : moved){
+			byte[] data;
+			try(var io = ptr.dereference(c).io()){
+				data = io.readRemaining();
+			}
+			if(Arrays.equals(data, marked())) checked++;
+		}
+		assertThat(checked).as(name + " target chunk must survive with its data").isEqualTo(1);
+	}
+	
+	@IOValue
+	public static class DeferNote extends IOInstance.Managed<DeferNote>{
+		private String text = "";
+		public DeferNote(){ }
+		DeferNote(String text){ this.text = text; }
+	}
+	
+	@IOValue
+	public static class DeferChild extends IOInstance.Managed<DeferChild>{
+		@IOValue.Reference
+		@IONullability(NULLABLE)
+		private DeferNote    note;
+		@IOValue.Reference
+		@IONullability(NULLABLE)
+		private DeferNote    other;
+		private ChunkPointer raw = ChunkPointer.NULL;
+		public DeferChild(){ }
+	}
+	
+	@IOValue
+	public static class DeferMid extends IOInstance.Managed<DeferMid>{
+		private DeferChild child;
+		private DeferChild later = new DeferChild();
+		public DeferMid(){ }
+	}
+	
+	@IOValue
+	public static class DeferTop extends IOInstance.Managed<DeferTop>{
+		private DeferMid mid;
+		public DeferTop(){ }
+	}
+	
+	@IOValue
+	public static class DeferArrayTop extends IOInstance.Managed<DeferArrayTop>{
+		private DeferChild[] children;
+		public DeferArrayTop(){ }
+	}
+	
+	/** Moves the note reference and asks for a save with the walk continuing, the next event then ends the walk */
+	private static final class MoveNoteThenEnd implements MemoryWalker.PointerRecord{
+		private final Cluster   cluster;
+		private       Reference moved;
+		private       boolean   ended;
+		
+		MoveNoteThenEnd(Cluster cluster){ this.cluster = cluster; }
+		
+		@Override
+		public <T extends IOInstance<T>> int log(Reference instanceReference, T instance, RefField<T, ?> field, Reference valueReference, Holder holder) throws IOException{
+			if(moved != null || !field.getName().equals("note")) return afterMove();
+			
+			byte[] data;
+			try(var io = valueReference.getPtr().dereference(cluster).io()){
+				data = io.readRemaining();
+			}
+			var copy = AllocateTicket.bytes(data.length).submit(cluster);
+			try(var io = copy.io()){
+				io.write(data);
+			}
+			moved = copy.getPtr().makeReference();
+			field.setReference(instance, moved);
+			return SAVE|CONTINUE;
+		}
+		@Override
+		public <T extends IOInstance<T>> int logChunkPointer(Reference instanceReference, T instance, IOField<T, ChunkPointer> field, ChunkPointer value, Holder holder){
+			return afterMove();
+		}
+		private int afterMove(){
+			if(moved == null) return CONTINUE;
+			ended = true;
+			return END;
+		}
+	}
+	
+	interface DeferredSetup{
+		void apply(Cluster cluster, DeferChild child, DeferMid mid) throws IOException;
+	}
+	
+	@org.testng.annotations.DataProvider
+	Object[][] deferredSaves(){
+		return new Object[][]{
+			{"a later field of the same instance", (DeferredSetup)(c, child, mid) -> {
+				child.other = new DeferNote("other");
+				child.raw = AllocateTicket.bytes(8).submit(c).getPtr();
+			}},
+			{"the chain of the moved reference", (DeferredSetup)(c, child, mid) -> {
+				store(c, child);
+				child.note.text = "grown past the chunk that was allocated for it ".repeat(20);
+			}},
+			{"a field of the parent the save was deferred to", (DeferredSetup)(c, child, mid) -> {
+				mid.later.raw = AllocateTicket.bytes(8).submit(c).getPtr();
+			}},
+		};
+	}
+	
+	private static void store(Cluster c, DeferChild child) throws IOException{
+		try(var io = AllocateTicket.bytes(64).submit(c).io()){
+			StandardStructPipe.of(DeferChild.class).write(c, io, child);
+		}
+	}
+	
+	/** Ending the walk after an inline instance deferred its save must still write the change */
+	@Test(dataProvider = "deferredSaves")
+	@SuppressWarnings("unchecked")
+	void deferredSaveSurvivesEndingTheWalk(String endedBy, DeferredSetup setup) throws IOException{
+		var c     = Cluster.emptyMem();
+		var child = new DeferChild();
+		var text  = "note";
+		child.note = new DeferNote(text);
+		var mid = new DeferMid();
+		mid.child = child;
+		setup.apply(c, child, mid);
+		text = child.note.text;
+		
+		store(c, child);
+		var top = new DeferTop();
+		top.mid = mid;
+		var pipe = StandardStructPipe.of(DeferTop.class);
+		var ref  = AllocateTicket.bytes(256).submit(c).getPtr().makeReference();
+		try(var io = ref.io(c)){
+			pipe.write(c, io, top);
+		}
+		
+		var noteField = (RefField<DeferChild, DeferNote>)Struct.of(DeferChild.class, Struct.STATE_DONE).getFields().requireExact(DeferNote.class, "note");
+		var original  = noteField.getReference(child);
+		
+		var rec = new MoveNoteThenEnd(c);
+		var res = new MemoryWalker(c, top, ref, pipe, rec).walk();
+		assertThat(rec.ended).as(endedBy + " must end the walk after the save was deferred").isTrue();
+		assertThat(res).as(endedBy + " walk result").isEqualTo(END);
+		assertThat(rec.moved).isNotEqualTo(original);
+		
+		var stored = ref.readNew(c, pipe, null);
+		assertThat(noteField.getReference(stored.mid.child)).as(endedBy + " stored reference").isEqualTo(rec.moved);
+		assertThat(stored.mid.child.note.text).as(endedBy + " stored value").isEqualTo(text);
+	}
+	
+	/** The holder of an array element looks at the flow itself, so ending on the chain must give it a valid one */
+	@Test
+	@SuppressWarnings("unchecked")
+	void deferredSaveInArrayElementSurvivesEndingOnTheChain() throws IOException{
+		var c     = Cluster.emptyMem();
+		var child = new DeferChild();
+		child.note = new DeferNote("note");
+		store(c, child);
+		child.note.text = "grown past the chunk that was allocated for it ".repeat(20);
+		store(c, child);
+		
+		var top = new DeferArrayTop();
+		top.children = new DeferChild[]{child};
+		var pipe = StandardStructPipe.of(DeferArrayTop.class);
+		var ref  = AllocateTicket.bytes(256).submit(c).getPtr().makeReference();
+		try(var io = ref.io(c)){
+			pipe.write(c, io, top);
+		}
+		
+		var noteField = (RefField<DeferChild, DeferNote>)Struct.of(DeferChild.class, Struct.STATE_DONE).getFields().requireExact(DeferNote.class, "note");
+		assertThat(noteField.getReference(child).getPtr().dereference(c).hasNextPtr()).as("the note must span a chunk chain").isTrue();
+		
+		var rec = new MoveNoteThenEnd(c);
+		var res = new MemoryWalker(c, top, ref, pipe, rec).walk();
+		assertThat(rec.ended).as("the chain must end the walk").isTrue();
+		assertThat(res).isEqualTo(END);
+		
+		var stored = ref.readNew(c, pipe, null);
+		assertThat(noteField.getReference(stored.children[0])).isEqualTo(rec.moved);
+		assertThat(stored.children[0].note.text).isEqualTo(child.note.text);
+	}
+	
+	@Test
+	void deferredSavesSurviveInTheFixture() throws IOException{
+		var runs = checkDeferredSaves("fixture", WalkerWriteTests::build, WalkerWriteTests::isFixtureEvent);
+		assertThat(runs).as("the fixture must defer saves").isPositive();
+	}
+	
+	/** Records can inspect any field they are given, including the stand-in for a dynamically held unmanaged value */
+	@Test
+	void reportedFieldsAnswerTypeFlags() throws IOException{
+		var reported = new ArrayList<IOField<?, ?>>();
+		var rec = new MemoryWalker.PointerRecord(){
+			@Override
+			public <T extends IOInstance<T>> int log(Reference instanceReference, T instance, RefField<T, ?> field, Reference valueReference, Holder holder){
+				field.typeFlags();
+				reported.add(field);
+				return CONTINUE;
+			}
+			@Override
+			public <T extends IOInstance<T>> int logChunkPointer(Reference instanceReference, T instance, IOField<T, ChunkPointer> field, ChunkPointer value, Holder holder){
+				field.typeFlags();
+				reported.add(field);
+				return CONTINUE;
+			}
+		};
+		var b = build();
+		b.walk(0, rec);
+		b.walk(1, rec);
+		assertThat(reported).isNotEmpty();
 	}
 	
 	@Test

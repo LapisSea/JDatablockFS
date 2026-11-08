@@ -18,6 +18,7 @@ import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 
 import java.io.IOException;
+import java.lang.reflect.Array;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -154,7 +155,35 @@ public class WalkerLayerTests{
 		/**
 		 * Reference to a generic value that is itself an unmanaged list, its element holding the child
 		 */
-		REF_LIST
+		REF_LIST,
+		/**
+		 * Dynamic value that is an array of the child's own type, a single constant element layout
+		 */
+		ARRAY_VALUE,
+		/**
+		 * Dynamic value that is a mutable list holding a box and then the child itself
+		 */
+		LIST_VALUE,
+		/**
+		 * Dynamic value that is an unmodifiable list, so replacing an element replaces the list
+		 */
+		UNMODIFIABLE_LIST_VALUE,
+		/**
+		 * Dynamic value that is an array of mixed types and nulls, each element after a type header
+		 */
+		MIXED_VALUE,
+		/**
+		 * Dynamic value that is an array holding an unmanaged list as a pointer
+		 */
+		UNMANAGED_VALUE,
+		/**
+		 * Reference to a dynamic value that is an array, stored in a chunk of its own
+		 */
+		REF_ARRAY_VALUE,
+		/**
+		 * Array stored as an element of a list of unknown element type
+		 */
+		OBJECT_LIST_VALUE
 	}
 	
 	public enum LeafKind{
@@ -201,7 +230,7 @@ public class WalkerLayerTests{
 		var inCollection = false;
 		for(var layer : layers){
 			if(layer == Layer.LIST || layer == Layer.MAP) inCollection = true;
-			else if((layer == Layer.REF_BOX || layer == Layer.REF_LIST) && inCollection) return false;
+			else if((layer == Layer.REF_BOX || layer == Layer.REF_LIST || layer == Layer.REF_ARRAY_VALUE) && inCollection) return false;
 		}
 		return true;
 	}
@@ -328,6 +357,30 @@ public class WalkerLayerTests{
 					h.tail = 4;
 					yield materialize(h);
 				}
+				case ARRAY_VALUE -> {
+					var array = (Object[])Array.newInstance(child.getClass(), 1);
+					array[0] = child;
+					yield box(array, true);
+				}
+				case LIST_VALUE -> box(new ArrayList<>(List.of(box(null, true), child)), false);
+				case UNMODIFIABLE_LIST_VALUE -> box(List.of(child), true);
+				case MIXED_VALUE -> box(new Object[]{"text before", null, box(null, true), child, 5L}, false);
+				case UNMANAGED_VALUE -> {
+					ContiguousIOList<Box> list = cluster.roots().request("unmanagedValue" + collections++, ContiguousIOList.class, Box.class);
+					list.add(box(child, true));
+					yield box(new Object[]{list}, false);
+				}
+				case REF_ARRAY_VALUE -> {
+					var r = new RefBox();
+					r.child = new Object[]{box(null, true), box(child, false)};
+					r.p = alloc();
+					yield materialize(r);
+				}
+				case OBJECT_LIST_VALUE -> {
+					ContiguousIOList<Object> list = cluster.roots().request("objectList" + collections++, ContiguousIOList.class, Object.class);
+					list.add(new Object[]{box(null, true), box(child, false)});
+					yield box(list, false);
+				}
 				case REF_LIST -> {
 					if(KNOWN_GAPS.contains(Layer.REF_LIST)) unreached.addAll(placed);
 					ContiguousIOList<Box> list = cluster.roots().request("refList" + collections++, ContiguousIOList.class, Box.class);
@@ -426,6 +479,11 @@ public class WalkerLayerTests{
 	private static boolean isLayerEvent(String event){
 		return event.contains(" Leaf#") || event.contains(" FixedLeaf#") || event.contains(" Frozen#") ||
 		       event.contains(" Box#") || event.contains(" RefBox#") || event.contains(" FrozenBox#") || event.contains(" ListHolder#");
+	}
+	
+	@Test(dataProvider = "compositions")
+	void deferredSavesSurviveEndingTheWalk(Composition comp) throws Exception{
+		WalkerWriteTests.checkDeferredSaves(comp.toString(), () -> build(comp), WalkerLayerTests::isLayerEvent);
 	}
 	
 	@Test(dataProvider = "compositions")

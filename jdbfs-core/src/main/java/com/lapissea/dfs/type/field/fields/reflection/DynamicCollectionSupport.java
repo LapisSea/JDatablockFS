@@ -57,6 +57,25 @@ public abstract class DynamicCollectionSupport{
 	}
 	
 	
+	public static long pointerValuesStart(DataProvider prov, CollectionInfo info){
+		if(info.length() == 0 || info.layout() == CollectionInfo.Layout.JUST_NULLS) return -1;
+		if(info.layout() != CollectionInfo.Layout.DYNAMIC){
+			var constType = Utils.typeToRaw(info.constantType());
+			var canHold   = IOInstance.isInstance(constType)? Struct.canUnknownHavePointers(constType) : CollectionInfoAnalysis.isTypeCollection(constType);
+			if(!canHold) return -1;
+		}
+		return info.calcIOBytes(prov) + calcNullBufferSize(info);
+	}
+	
+	public static long valueHeaderSize(DataProvider prov, CollectionInfo info, Object value) throws IOException{
+		if(info.layout() != CollectionInfo.Layout.DYNAMIC) return 0;
+		return typeHeaderSize(prov.getTypeDb().objToID(value, false).val());
+	}
+	
+	private static long typeHeaderSize(int id){
+		return 1 + NumberSize.bySize(id).bytes;
+	}
+	
 	static long calcCollectionSize(DataProvider prov, CollectionInfo info, Object val){
 		var infoBytes = info.calcIOBytes(prov);
 		var len       = info.length();
@@ -299,7 +318,7 @@ public abstract class DynamicCollectionSupport{
 			}catch(IOException ex){
 				throw new UncheckedIOException("Failed to compute type ID", ex);
 			}
-			sum += 1 + NumberSize.bySizeSigned(id).bytes;
+			sum += typeHeaderSize(id);
 			sum += DynamicSupport.calcSize(prov, el);
 		}
 		return sum;
