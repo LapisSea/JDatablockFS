@@ -20,13 +20,13 @@ import com.lapissea.dfs.io.content.ContentWriter;
 import com.lapissea.dfs.logging.Log;
 import com.lapissea.dfs.objects.ChunkPointer;
 import com.lapissea.dfs.objects.NumberSize;
-import com.lapissea.dfs.type.CommandSet;
 import com.lapissea.dfs.type.GenericContext;
 import com.lapissea.dfs.type.IOInstance;
 import com.lapissea.dfs.type.StagedInit;
 import com.lapissea.dfs.type.Struct;
 import com.lapissea.dfs.type.SupportedPrimitive;
 import com.lapissea.dfs.type.VarPool;
+import com.lapissea.dfs.type.WalkPlan;
 import com.lapissea.dfs.type.WordSpace;
 import com.lapissea.dfs.type.compilation.FieldCompiler;
 import com.lapissea.dfs.type.compilation.helpers.ProxyBuilder;
@@ -136,7 +136,7 @@ public abstract class StructPipe<T extends IOInstance<T>> extends StagedInit imp
 	private final Struct<T>           type;
 	private       SizeDescriptor<T>   sizeDescription;
 	private       FieldSet<T>         ioFields;
-	private       CommandSet          referenceWalkCommands;
+	private       WalkPlan            referenceWalkPlan;
 	private       List<IOField<T, ?>> earlyNullChecks;
 	
 	private List<IOField.ValueGeneratorInfo<T, ?>> generators;
@@ -176,7 +176,7 @@ public abstract class StructPipe<T extends IOInstance<T>> extends StagedInit imp
 				case LOCAL_DATA -> {
 					generators = Utils.nullIfEmpty(IOFieldTools.fieldsToGenerators(ioFields));
 					
-					referenceWalkCommands = generateReferenceWalkCommands();
+					referenceWalkPlan = generateReferenceWalkPlan();
 					earlyNullChecks = !DEBUG_VALIDATION? null : Utils.nullIfEmpty(
 						getNonNulls().filter(f -> generators == null || Iters.from(generators).noneMatch(gen -> gen.field() == f))
 						             .toList()
@@ -256,9 +256,14 @@ public abstract class StructPipe<T extends IOInstance<T>> extends StagedInit imp
 		}
 	}
 	
+	private WalkPlan generateReferenceWalkPlan(){
+		var builder = new WalkPlan.Builder(getSpecificFields().size());
+		classifyReferenceWalk(builder);
+		return builder.build();
+	}
+	
 	@SuppressWarnings("unchecked")
-	private CommandSet generateReferenceWalkCommands(){
-		var         builder = CommandSet.builder();
+	private void classifyReferenceWalk(WalkPlan.Builder builder){
 		FieldSet<T> fields;
 		
 		getType().waitForStateDone();
@@ -282,7 +287,7 @@ public abstract class StructPipe<T extends IOInstance<T>> extends StagedInit imp
 				var refi = fields.indexOf(field);
 				var vali = fields.indexOf(refVal);
 				if(refi == -1 || vali == -1) throw new IllegalStateException();
-				builder.skipFlowIfNull(vali - refi);
+				builder.nullGuard(field, refi, refVal, vali);
 			}
 			
 			if(field.typeFlag(IOField.PRIMITIVE_OR_ENUM_FLAG) || field.typeFlag(IOField.HAS_NO_POINTERS_FLAG)){
@@ -292,24 +297,24 @@ public abstract class StructPipe<T extends IOInstance<T>> extends StagedInit imp
 			
 			if(field instanceof IOFieldInlineSealedObject<?, ?> seal){
 				if(Iters.from(seal.getTypePipes()).map(StructPipe::getType).anyMatch(Struct::getCanHavePointers)){
-					builder.dynamic();
+					builder.dynamic(field);
 				}else{
 					builder.skipField(field);
 				}
 				continue;
 			}
 			if(field instanceof InstanceCollection.InlineField<?, ?, ?> colField){
-				builder.dynamic(); //TODO: make this skip field if it is a no pointer sealed collection
+				builder.dynamic(field); //TODO: make this skip field if it is a no pointer sealed collection
 				continue;
 			}
 			
 			if(field.typeFlag(IOField.DYNAMIC_FLAG)){
-				builder.dynamic();
+				builder.dynamic(field);
 				continue;
 			}
 			
 			if(field instanceof RefField){
-				builder.referenceField();
+				builder.referenceField(field);
 				continue;
 			}
 			
@@ -327,7 +332,7 @@ public abstract class StructPipe<T extends IOInstance<T>> extends StagedInit imp
 			
 			if(field.typeFlag(IOField.IO_INSTANCE_FLAG)){
 				if(Struct.canUnknownHavePointers(type)){
-					builder.potentialReference();
+					builder.potentialReference(field);
 				}else{
 					builder.skipField(field);
 				}
@@ -335,7 +340,7 @@ public abstract class StructPipe<T extends IOInstance<T>> extends StagedInit imp
 			}
 			
 			if(type == ChunkPointer.class){
-				builder.chptr();
+				builder.chunkPointer(field);
 				continue;
 			}
 			
@@ -371,14 +376,12 @@ public abstract class StructPipe<T extends IOInstance<T>> extends StagedInit imp
 		}else{
 			builder.endFlow();
 		}
-		
-		return builder.build();
 	}
 	
 	
-	public CommandSet getReferenceWalkCommands(){
+	public WalkPlan getReferenceWalkPlan(){
 		waitForState(LOCAL_DATA);
-		return referenceWalkCommands;
+		return referenceWalkPlan;
 	}
 	
 	@Override
@@ -785,6 +788,13 @@ public abstract class StructPipe<T extends IOInstance<T>> extends StagedInit imp
 	private boolean hasGenerators(){
 		waitForState(LOCAL_DATA);
 		return generators != null;
+	}
+	/**
+	 * Fills generated virtual values, such as the number sizes in the IO pool, that measuring fields needs.
+	 * Only computes values and fails instead of allocating or changing anything
+	 */
+	public void generateForMeasuring(VarPool<T> ioPool, DataProvider provider, T instance) throws IOException{
+		generateAll(ioPool, provider, instance, false);
 	}
 	private void generateAll(VarPool<T> ioPool, DataProvider provider, T instance, boolean allowExternalMod) throws IOException{
 		if(hasGenerators()){

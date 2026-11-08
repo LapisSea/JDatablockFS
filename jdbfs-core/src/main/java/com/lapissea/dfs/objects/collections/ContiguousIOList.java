@@ -22,7 +22,6 @@ import com.lapissea.dfs.query.Queries;
 import com.lapissea.dfs.query.Query;
 import com.lapissea.dfs.query.QueryFields;
 import com.lapissea.dfs.query.QueryableData;
-import com.lapissea.dfs.type.CommandSet;
 import com.lapissea.dfs.type.GenericContext;
 import com.lapissea.dfs.type.IOInstance;
 import com.lapissea.dfs.type.IOType;
@@ -30,6 +29,7 @@ import com.lapissea.dfs.type.NewObj;
 import com.lapissea.dfs.type.RuntimeType;
 import com.lapissea.dfs.type.TypeCheck;
 import com.lapissea.dfs.type.VarPool;
+import com.lapissea.dfs.type.WalkPlan.DynamicWalk;
 import com.lapissea.dfs.type.WordSpace;
 import com.lapissea.dfs.type.field.Annotations;
 import com.lapissea.dfs.type.field.IOField;
@@ -301,43 +301,34 @@ public final class ContiguousIOList<T> extends UnmanagedIOList<T, ContiguousIOLi
 		});
 	}
 	
-	private static final CommandSet END_SET  = CommandSet.builder(CommandSet.Builder::endFlow);
-	private static final CommandSet PREF_SET = CommandSet.builder(b -> {
-		b.potentialReference();
-		b.endFlow();
-	});
-	private static final CommandSet REFF_SET = CommandSet.builder(b -> {
-		b.referenceField();
-		b.endFlow();
-	});
-	
 	@Override
-	public CommandSet.CmdReader getUnmanagedReferenceWalkCommands(){
-		if(isEmpty()) return END_SET.reader();
+	public DynamicWalk getDynamicFieldWalkKind(){
+		if(isEmpty()) return DynamicWalk.NONE;
 		return switch(storage){
-			case ValueStorage.Primitive<?> __ -> END_SET.reader();
+			case ValueStorage.Primitive<?> __ -> DynamicWalk.NONE;
 			case ValueStorage.FixedInstance<?> stor -> {
 				var struct = stor.getPipe().getType();
-				if(!struct.getCanHavePointers()) yield END_SET.reader();
-				yield new CommandSet.RepeaterEnd(PREF_SET, size());
+				if(!struct.getCanHavePointers()) yield DynamicWalk.NONE;
+				yield DynamicWalk.INLINE;
 			}
-			case ValueStorage.UnmanagedInstance<?> __ -> new CommandSet.RepeaterEnd(REFF_SET, size());
-			case ValueStorage.FixedReferenceInstance<?> __ -> new CommandSet.RepeaterEnd(REFF_SET, size());
-			case ValueStorage.InlineString __ -> END_SET.reader();
+			case ValueStorage.UnmanagedInstance<?> __ -> DynamicWalk.REFERENCE;
+			case ValueStorage.FixedReferenceInstance<?> __ -> DynamicWalk.REFERENCE;
+			case ValueStorage.InlineString __ -> DynamicWalk.NONE;
 			case ValueStorage.Instance<?> stor -> {
 				var struct = stor.getPipe().getType();
-				if(!struct.getCanHavePointers()) yield END_SET.reader();
-				yield new CommandSet.RepeaterEnd(PREF_SET, size());
+				if(!struct.getCanHavePointers()) yield DynamicWalk.NONE;
+				yield DynamicWalk.INLINE;
 			}
-			case ValueStorage.FixedReferenceString __ -> new CommandSet.RepeaterEnd(PREF_SET, size());
+			case ValueStorage.FixedReferenceString __ -> DynamicWalk.INLINE;
 			case ValueStorage.UnknownIDObject unknownIDObject -> throw new NotImplementedException();
 			case ValueStorage.SealedInstance<?> stor -> {
-				if(!stor.getCanHavePointers()) yield END_SET.reader();
-				yield new CommandSet.RepeaterEnd(PREF_SET, size());
+				if(!stor.getCanHavePointers()) yield DynamicWalk.NONE;
+				yield DynamicWalk.INLINE;
 			}
-			case ValueStorage.FixedReferenceSealedInstance<?> stor -> new CommandSet.RepeaterEnd(PREF_SET, size());
-			case ValueStorage.InlineWrapped<?> stor -> new CommandSet.RepeaterEnd(PREF_SET, size());
-			case ValueStorage.UnknownIDReference<?> stor -> new CommandSet.RepeaterEnd(PREF_SET, size());
+			case ValueStorage.FixedReferenceSealedInstance<?> stor -> DynamicWalk.INLINE;
+			// Wrapped values such as Duration or Instant are plain data
+			case ValueStorage.InlineWrapped<?> stor -> DynamicWalk.NONE;
+			case ValueStorage.UnknownIDReference<?> stor -> DynamicWalk.INLINE;
 		};
 	}
 	

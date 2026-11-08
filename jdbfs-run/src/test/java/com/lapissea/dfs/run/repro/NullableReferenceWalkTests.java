@@ -56,8 +56,7 @@ public class NullableReferenceWalkTests{
 			try(var io = allocation.chunk().io()){
 				pipe.write(cluster, io, duo);
 			}
-			var walker = new MemoryWalker(cluster, duo, allocation.chunk().getPtr().makeReference(),
-			                              pipe, false, MemoryWalker.PointerRecord.NOOP);
+			var walker = new MemoryWalker(cluster, duo, allocation.chunk().getPtr().makeReference(), pipe, MemoryWalker.PointerRecord.NOOP);
 			assertThat(walker.walk()).isEqualTo(MemoryWalker.CONTINUE);
 		}
 	}

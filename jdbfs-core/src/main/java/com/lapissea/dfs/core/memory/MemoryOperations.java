@@ -940,7 +940,7 @@ public final class MemoryOperations{
 		};
 		
 		rec.accept(val.getPointer().makeReference());
-		new MemoryWalker(val, false, MemoryWalker.PointerRecord.of(rec)).walk();
+		new MemoryWalker(val, MemoryWalker.PointerRecord.of(rec)).walk();
 		return chunks;
 	}
 }

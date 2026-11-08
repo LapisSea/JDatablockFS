@@ -236,7 +236,7 @@ public sealed interface ValueStorage<T>{
 					return MemoryWalker.CONTINUE;
 				}
 			};
-			new MemoryWalker(provider, root, rootRef, pipe, false, rec).walk();
+			new MemoryWalker(provider, root, rootRef, pipe, rec).walk();
 			return rec.dirty;
 		}
 		

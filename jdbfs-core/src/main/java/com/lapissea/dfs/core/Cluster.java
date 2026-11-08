@@ -529,13 +529,10 @@ public final class Cluster implements DataProvider{
 	}
 	
 	public MemoryWalker rootWalker(MemoryWalker.PointerRecord rec, boolean refRoot) throws IOException{
-		return rootWalker(rec, refRoot, false);
-	}
-	public MemoryWalker rootWalker(MemoryWalker.PointerRecord rec, boolean refRoot, boolean recordStats) throws IOException{
 		if(refRoot){
 			rec.log(Reference.NULL, null, null, firstChunkPtr().makeReference(), null);
 		}
-		return new MemoryWalker(this, root, getFirstChunk().getPtr().makeReference(), rootPipe(), recordStats, rec);
+		return new MemoryWalker(this, root, getFirstChunk().getPtr().makeReference(), rootPipe(), rec);
 	}
 	
 	public void defragment() throws IOException{

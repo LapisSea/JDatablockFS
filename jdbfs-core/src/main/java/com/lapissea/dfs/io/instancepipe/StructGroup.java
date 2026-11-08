@@ -130,7 +130,7 @@ final class StructGroup<T extends IOInstance<T>, P extends StructPipe<T>>{
 				String s = "Compiled: " + struct.getFullName() + (prevEncounters>0? " (again)" : "") + "\n" +
 				           "\tPipe type: " + BLUE_BRIGHT + created.getClass().getName() + CYAN_BRIGHT + "\n" +
 				           "\tSize: " + BLUE_BRIGHT + created.getSizeDescriptor() + CYAN_BRIGHT + "\n" +
-				           "\tReference commands: " + created.getReferenceWalkCommands();
+				           "\tReference walk plan: " + created.getReferenceWalkPlan();
 				
 				var sFields = created.getSpecificFields();
 				

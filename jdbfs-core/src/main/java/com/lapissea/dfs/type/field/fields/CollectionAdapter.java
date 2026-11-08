@@ -53,6 +53,10 @@ public abstract sealed class CollectionAdapter<ElementType, CollectionType>{
 			public Class<E> componentType(){
 				return componentType;
 			}
+			@Override
+			public StructPipe<E> elementPipe(E element){
+				return pipe;
+			}
 			
 			@Override
 			public long calcByteSize(DataProvider provider, E element){
@@ -96,6 +100,10 @@ public abstract sealed class CollectionAdapter<ElementType, CollectionType>{
 			
 			private StructPipe<E> getPipe(E element){
 				return pipeMap.get(element.getClass());
+			}
+			@Override
+			public StructPipe<E> elementPipe(E element){
+				return getPipe(element);
 			}
 			private StructPipe<E> getPipe(Class<E> type){
 				return pipeMap.get(type);
@@ -157,6 +165,10 @@ public abstract sealed class CollectionAdapter<ElementType, CollectionType>{
 		}
 		
 		Class<E> componentType();
+		/**
+		 * @return the pipe a non null element is written with, after any header. Null when elements are not instances
+		 */
+		default StructPipe<?> elementPipe(E element){ return null; }
 		long calcByteSize(DataProvider provider, E element);
 		OptionalLong getFixedByteSize();
 		void write(DataProvider provider, ContentWriter dest, E element) throws IOException;

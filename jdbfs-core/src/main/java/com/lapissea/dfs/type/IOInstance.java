@@ -426,8 +426,7 @@ public sealed interface IOInstance<SELF extends IOInstance<SELF>> extends Clonea
 		public interface DynamicFields<SELF extends Unmanaged<SELF>>{
 			@NotNull
 			Iterable<IOField<SELF, ?>> listDynamicUnmanagedFields();
-			@NotNull
-			CommandSet.CmdReader getUnmanagedReferenceWalkCommands();
+			WalkPlan.DynamicWalk getDynamicFieldWalkKind();
 		}
 		
 		private final DataProvider   provider;

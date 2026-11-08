@@ -27,6 +27,7 @@ import com.lapissea.dfs.type.field.VirtualAccessor.TypeOff.Primitive;
 import com.lapissea.dfs.type.field.VirtualAccessor.TypeOff.Ptr;
 import com.lapissea.dfs.type.field.annotations.IOUnmanagedValueInfo;
 import com.lapissea.dfs.type.field.fields.RefField;
+import com.lapissea.dfs.type.field.fields.reflection.InstanceCollection;
 import com.lapissea.dfs.type.string.Doc;
 import com.lapissea.dfs.type.string.StringifySettings;
 import com.lapissea.dfs.type.string.StringifyState;
@@ -506,29 +507,35 @@ public sealed class Struct<T extends IOInstance<T>> extends StagedInit implement
 			
 			if(IOFieldTools.isGeneric(acc)) return true;
 			if(f instanceof RefField) return true;
+			// A collection of instances may hold pointers in elements but asking the element type could wait on its
+			// initialization, this is a deadlock problem
+			// TODO: reproduce this and see how to solve it to get a more accurate plan
+			if(f instanceof InstanceCollection.InlineField<?, ?, ?>) return true;
 			
 			if(acc.getType() == ChunkPointer.class) return true;
 			if(acc.getType() == Reference.class) return true;
 			
-			if(IOInstance.isInstance(acc.getType())){
-				if(!IOInstance.isManaged(acc.getType())) return true;
-				var uni = SealedUtil.getSealedUniverse(acc.getType(), false)
-				                    .filter(IOInstance::isInstance)
-				                    .filter(u -> u.universe().contains(this.getType()));
-				if(uni.isPresent()){
-					for(var typ : uni.get().universe()){
-						if(typ == this.getType()) continue;
-						if(Struct.canUnknownHavePointers(typ)){
-							return true;
-						}
-					}
-					return false;
+			return instanceTypeCanHavePointers(acc.getType());
+		});
+	}
+	
+	private boolean instanceTypeCanHavePointers(Class<?> type){
+		if(!IOInstance.isInstance(type)) return false;
+		if(!IOInstance.isManaged(type)) return true;
+		var uni = SealedUtil.getSealedUniverse(type, false)
+		                    .filter(IOInstance::isInstance)
+		                    .filter(u -> u.universe().contains(this.getType()));
+		if(uni.isPresent()){
+			for(var typ : uni.get().universe()){
+				if(typ == this.getType()) continue;
+				if(Struct.canUnknownHavePointers(typ)){
+					return true;
 				}
-				
-				return Struct.canUnknownHavePointers(acc.getType());
 			}
 			return false;
-		});
+		}
+		
+		return Struct.canUnknownHavePointers(type);
 	}
 	
 	public String cleanName()    { return stripDef(getType().getSimpleName()); }

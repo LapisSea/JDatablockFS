@@ -60,10 +60,10 @@ public class IOWalkBench{
 			SparseImage.run(c, conf.getView());
 			
 			if("true".equals(System.getProperty("read_only_benchy"))){
-				mem = mem.asReadOnly();
+				cluster = new Cluster(mem.asReadOnly());
+			}else{
+				cluster = c;
 			}
-			
-			cluster = new Cluster(mem);
 		}catch(IOException e){
 			throw new RuntimeException(e);
 		}

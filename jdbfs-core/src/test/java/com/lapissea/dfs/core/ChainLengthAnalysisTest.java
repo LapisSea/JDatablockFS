@@ -91,7 +91,7 @@ public class ChainLengthAnalysisTest{
 			var rec = new Record(String.valueOf(entry.getKey()));
 			try{
 				//noinspection rawtypes, unchecked
-				new MemoryWalker((IOInstance.Unmanaged)root, false, rec).walk();
+				new MemoryWalker((IOInstance.Unmanaged)root, rec).walk();
 			}catch(Throwable e){
 				System.out.println("WALK-FAIL root " + rec.rootId + " : " + e);
 			}
