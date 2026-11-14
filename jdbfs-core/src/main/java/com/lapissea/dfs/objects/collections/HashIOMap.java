@@ -10,12 +10,15 @@ import com.lapissea.dfs.io.impl.MemoryData;
 import com.lapissea.dfs.io.instancepipe.StandardStructPipe;
 import com.lapissea.dfs.io.instancepipe.StructPipe;
 import com.lapissea.dfs.logging.Log;
+import com.lapissea.dfs.objects.ChunkPointer;
+import com.lapissea.dfs.objects.Reference;
 import com.lapissea.dfs.objects.collections.BucketResult.EmptyIndex;
 import com.lapissea.dfs.objects.collections.BucketResult.EqualsResult;
 import com.lapissea.dfs.objects.collections.BucketResult.TailNode;
 import com.lapissea.dfs.type.GenericContext;
 import com.lapissea.dfs.type.IOInstance;
 import com.lapissea.dfs.type.IOType;
+import com.lapissea.dfs.type.MemoryWalker;
 import com.lapissea.dfs.type.Struct;
 import com.lapissea.dfs.type.field.IOField;
 import com.lapissea.dfs.type.field.SizeDescriptor;
@@ -28,11 +31,13 @@ import com.lapissea.util.ShouldNeverHappenError;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.Objects;
 import java.util.OptionalLong;
+import java.util.Set;
 import java.util.function.BiFunction;
 
 import static com.lapissea.dfs.config.GlobalConfig.DEBUG_VALIDATION;
@@ -163,9 +168,9 @@ public class HashIOMap<K, V> extends UnmanagedIOMap<K, V>{
 			
 			return moveNodes.size();
 		}
-		private boolean replace(int keyHash, BucketEntry<K, V> entry) throws IOException{
+		private boolean replace(DataProvider provider, int keyHash, BucketEntry<K, V> entry) throws IOException{
 			if(find(keyHash, entry.key()) instanceof EqualsResult(var i, var p, var node)){
-				node.setValue(entry);
+				replaceEntry(provider, node, entry);
 				return true;
 			}
 			return false;
@@ -242,6 +247,36 @@ public class HashIOMap<K, V> extends UnmanagedIOMap<K, V>{
 		finishConstruction();
 	}
 	
+	private static <K, V> void replaceEntry(DataProvider provider, IONode<BucketEntry<K, V>> node, BucketEntry<K, V> entry) throws IOException{
+		try(var tx = provider.getSource().startTransaction()){
+			var released = referencedChunks(provider, node.getValue());
+			node.setValue(entry);
+			if(!released.isEmpty()){
+				released.removeAll(referencedChunks(provider, node.getValue()));
+				provider.getMemoryManager().free(released);
+			}
+			tx.commit();
+		}
+	}
+	
+	@SuppressWarnings({"unchecked", "rawtypes"})
+	private static <K, V> Set<Chunk> referencedChunks(DataProvider provider, BucketEntry<K, V> entry) throws IOException{
+		var chunks = new HashSet<Chunk>();
+		if(entry == null) return chunks;
+		
+		// Get any memory referenced in the key or value
+		new MemoryWalker(
+			provider,
+			(BucketEntry)entry,
+			Reference.of(ChunkPointer.of(1), 0),
+			(StructPipe)BucketEntry.PIPE,
+			MemoryWalker.PointerRecord.of(ref -> {
+				if(!ref.isNull()) ref.getPtr().dereference(provider).addChainTo(chunks);
+			})
+		).walk();
+		return chunks;
+	}
+	
 	private void putToSet(BucketSet<K, V> dest, int keyHash, BucketEntry<K, V> entry) throws IOException{
 		switch(dest.find(keyHash, entry.key())){
 			case EmptyIndex(var index) -> {
@@ -255,7 +290,7 @@ public class HashIOMap<K, V> extends UnmanagedIOMap<K, V>{
 				}
 			}
 			case EqualsResult<BucketEntry<K, V>> place -> {
-				place.node().setValue(entry);
+				replaceEntry(getDataProvider(), place.node(), entry);
 			}
 			case TailNode(var node) -> {
 				var nextNode = allocNewNode(entry, node.getPointer().getValue());
@@ -492,7 +527,7 @@ public class HashIOMap<K, V> extends UnmanagedIOMap<K, V>{
 			resizeAmortized((long)(mainSet.capacity*GROWTH_FACTOR));
 		}
 		var e = BucketEntry.of(key, value);
-		if(amortizedSet != null && amortizedSet.replace(hash, e)){
+		if(amortizedSet != null && amortizedSet.replace(getDataProvider(), hash, e)){
 			return;
 		}
 		
@@ -589,7 +624,7 @@ public class HashIOMap<K, V> extends UnmanagedIOMap<K, V>{
 		
 		for(var e : toAdd){
 			var entry = BucketEntry.of(e.key, e.value);
-			if(amortizedSet != null && amortizedSet.replace(e.hash, entry)){
+			if(amortizedSet != null && amortizedSet.replace(getDataProvider(), e.hash, entry)){
 				continue;
 			}
 			putToSet(mainSet, e.hash, entry);
