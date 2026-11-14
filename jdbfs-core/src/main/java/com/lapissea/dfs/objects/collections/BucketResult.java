@@ -13,7 +13,16 @@ sealed interface BucketResult<T>{
 		public TailNode{ Objects.requireNonNull(node); }
 	}
 	
-	record EqualsResult<T>(long index, IONode<T> previous, IONode<T> node) implements BucketResult<T>{
+	/**
+	 * @param storedKey key from the node, null if it is not needed
+	 * @param decoded   full value of the node, null if it is not needed
+	 */
+	record EqualsResult<T>(
+		long index, IONode<T> previous, IONode<T> node, Object storedKey, T decoded
+	) implements BucketResult<T>{
 		public EqualsResult{ Objects.requireNonNull(node); }
+		EqualsResult(long index, IONode<T> previous, IONode<T> node){
+			this(index, previous, node, null, null);
+		}
 	}
 }

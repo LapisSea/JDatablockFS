@@ -148,7 +148,7 @@ public final class IOHashSet<T> extends UnmanagedIOSet<T>{
 	@Override
 	public boolean remove(T value) throws IOException{
 		var place = find(data, value);
-		if(!(place instanceof BucketResult.EqualsResult(var index, var prev, var node))) return false;
+		if(!(place instanceof BucketResult.EqualsResult(var index, var prev, var node, var ignoredKey, var ignoredDecoded))) return false;
 		
 		try(var ignored = getDataProvider().getSource().startTransaction()){
 			if(prev != null){

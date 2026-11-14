@@ -20,6 +20,7 @@ import com.lapissea.dfs.type.IOInstance;
 import com.lapissea.dfs.type.IOType;
 import com.lapissea.dfs.type.MemoryWalker;
 import com.lapissea.dfs.type.Struct;
+import com.lapissea.dfs.type.SupportedPrimitive;
 import com.lapissea.dfs.type.field.IOField;
 import com.lapissea.dfs.type.field.SizeDescriptor;
 import com.lapissea.dfs.type.field.annotations.IODependency;
@@ -143,19 +144,17 @@ public class HashIOMap<K, V> extends UnmanagedIOMap<K, V>{
 					key = keyRes.key;
 				}
 				
-				switch(destSet.find(HashCommons.toHash(key), key)){
-					case EmptyIndex(var index) -> {
-						destSet.data.set(index, node);
-						inc++;
-					}
-					case EqualsResult<BucketEntry<K, V>> ignore2 -> {
-						Log.warn("Found duplicate key in map! Possible corruption. Key: {}#red", key);
-					}
-					case TailNode(var destNode) -> {
-						destNode.setNext(node);
-						inc++;
-					}
+				var hash = HashCommons.toHash(key);
+				if(DEBUG_VALIDATION && destSet.contains(hash, key)){
+					Log.warn("Found duplicate key in map! Possible corruption. Key: {}#red", key);
+					continue;
 				}
+				
+				var index = hash%destSet.capacity;
+				var head  = destSet.data.get(index);
+				if(head != null) node.setNext(head);
+				destSet.data.set(index, node);
+				inc++;
 			}
 			if(inc != 0){
 				destSet.deltaCount(inc);
@@ -168,26 +167,29 @@ public class HashIOMap<K, V> extends UnmanagedIOMap<K, V>{
 			
 			return moveNodes.size();
 		}
+		
 		private boolean replace(DataProvider provider, int keyHash, BucketEntry<K, V> entry) throws IOException{
-			if(find(keyHash, entry.key()) instanceof EqualsResult(var i, var p, var node)){
-				replaceEntry(provider, node, entry);
+			if(find(keyHash, entry.key(), false) instanceof EqualsResult<BucketEntry<K, V>> res){
+				replaceEntry(provider, res.node(), entry);
 				return true;
 			}
 			return false;
 		}
 		
 		private boolean contains(int keyHash, K key) throws IOException{
-			return find(keyHash, key) instanceof EqualsResult;
+			return find(keyHash, key, false) instanceof EqualsResult;
 		}
 		
+		@SuppressWarnings("unchecked")
 		private BucketEntry<K, V> get(int keyHash, K key) throws IOException{
-			if(find(keyHash, key) instanceof EqualsResult<BucketEntry<K, V>> v){
-				return v.node().getValue();
+			if(find(keyHash, key, true) instanceof EqualsResult<BucketEntry<K, V>> v){
+				if(v.decoded() != null) return v.decoded();
+				return BucketEntry.of((K)v.storedKey(), readValue(v.node()));
 			}
 			return null;
 		}
 		
-		private BucketResult<BucketEntry<K, V>> find(int keyHash, K key) throws IOException{
+		private BucketResult<BucketEntry<K, V>> find(int keyHash, K key, boolean wantValue) throws IOException{
 			var index = keyHash%capacity;
 			if(index>=data.size()) return new BucketResult.EmptyIndex<>(index);
 			
@@ -196,12 +198,13 @@ public class HashIOMap<K, V> extends UnmanagedIOMap<K, V>{
 				return new BucketResult.EmptyIndex<>(index);
 			}
 			
+			// Walked by hand to avoid next node loading
 			IONode<BucketEntry<K, V>> last = null;
-			for(IONode<BucketEntry<K, V>> node : root){
-				KeyResult<K> keyResult = readKey(node);
-				if(!keyResult.hasValue) continue;
-				if(Objects.equals(keyResult.key, key)){
-					return new BucketResult.EqualsResult<>(index, last, node);
+			for(var node = root; node != null; node = node.getNext()){
+				var read = readForMatch(node, wantValue);
+				if(!read.hasValue) continue;
+				if(Objects.equals(read.key, key)){
+					return new BucketResult.EqualsResult<>(index, last, node, read.key, read.entry);
 				}
 				last = node;
 			}
@@ -229,6 +232,8 @@ public class HashIOMap<K, V> extends UnmanagedIOMap<K, V>{
 	private static final double MIN_OCCUPANCY = 0.3;
 	private static final double MAX_OCCUPANCY = 0.8;
 	private static final double GROWTH_FACTOR = 1.618;
+	
+	private static final int FULL_READ_BYTES = 96;
 	
 	@IOValue
 	@IONullability(NULLABLE)
@@ -278,7 +283,7 @@ public class HashIOMap<K, V> extends UnmanagedIOMap<K, V>{
 	}
 	
 	private void putToSet(BucketSet<K, V> dest, int keyHash, BucketEntry<K, V> entry) throws IOException{
-		switch(dest.find(keyHash, entry.key())){
+		switch(dest.find(keyHash, entry.key(), false)){
 			case EmptyIndex(var index) -> {
 				var node = allocNewNode(entry, dest.data.magentPos(index));
 				
@@ -304,7 +309,7 @@ public class HashIOMap<K, V> extends UnmanagedIOMap<K, V>{
 		}
 	}
 	private boolean removeFromSet(BucketSet<K, V> set, int keyHash, K key) throws IOException{
-		if(!(set.find(keyHash, key) instanceof EqualsResult(var index, var prev, var node))){
+		if(!(set.find(keyHash, key, true) instanceof EqualsResult(var index, var prev, var node, var storedKey, var decoded))){
 			return false;
 		}
 		try(var ignore = getDataProvider().getSource().startTransaction()){
@@ -318,8 +323,12 @@ public class HashIOMap<K, V> extends UnmanagedIOMap<K, V>{
 			writeManagedFields();
 			ignore.commit();
 		}
-		node.setNext(null);
-		node.free();
+		if(holdsNoPointers(storedKey) && holdsNoPointers(decoded != null? decoded.value() : readValue(node))){
+			node.freeWithoutWalk();
+		}else{
+			node.setNext(null);
+			node.free();
+		}
 		return true;
 	}
 	
@@ -353,9 +362,26 @@ public class HashIOMap<K, V> extends UnmanagedIOMap<K, V>{
 		mainSet = set;
 	}
 	
-	private static IOField<BucketEntry<Object, Object>, ?> keyVar;
+	private static IOField<BucketEntry<Object, Object>, ?> keyVar, valueVar;
 	
 	private record KeyResult<K>(K key, boolean hasValue){ }
+	
+	/**
+	 * @param entry optional full entry when it's easy to read
+	 */
+	private record MatchRead<K, V>(K key, BucketEntry<K, V> entry, boolean hasValue){ }
+	
+	private static <K, V> MatchRead<K, V> readForMatch(IONode<BucketEntry<K, V>> node, boolean wantValue) throws IOException{
+		var chunk = node.getIdentityForRegistry();
+		if(wantValue && !chunk.hasNextPtr() && chunk.getSize()<=FULL_READ_BYTES){
+			var entry = node.getValue();
+			return entry == null?
+			       new MatchRead<>(null, null, false) :
+			       new MatchRead<>(entry.key(), entry, true);
+		}
+		var key = readKey(node);
+		return new MatchRead<>(key.key, null, key.hasValue);
+	}
 	private static <K, V> KeyResult<K> readKey(IONode<BucketEntry<K, V>> n) throws IOException{
 		if(keyVar == null) initKey();
 		
@@ -366,6 +392,20 @@ public class HashIOMap<K, V> extends UnmanagedIOMap<K, V>{
 	}
 	private static void initKey(){
 		keyVar = BucketEntry.STRUCT.getFields().requireByName("key");
+	}
+	private static <K, V> V readValue(IONode<BucketEntry<K, V>> n) throws IOException{
+		if(valueVar == null) valueVar = BucketEntry.STRUCT.getFields().requireByName("value");
+		
+		var res = n.readValueField(valueVar);
+		return res.empty()? null : res.val().value();
+	}
+	
+	/**
+	 * Anything not recognized os assumed to be possibly holding pointers
+	 */
+	private static boolean holdsNoPointers(Object value){
+		if(value == null || value instanceof String || SupportedPrimitive.isAny(value.getClass())) return true;
+		return IOInstance.isManaged(value.getClass()) && !((IOInstance<?>)value).getThisStruct().getCanHavePointers();
 	}
 	
 	
@@ -565,7 +605,7 @@ public class HashIOMap<K, V> extends UnmanagedIOMap<K, V>{
 	}
 	
 	private void checkValue(V value){
-		if(!(value instanceof IOInstance.Unmanaged)){
+		if(value != null && !(value instanceof IOInstance.Unmanaged)){
 			try{
 				var d    = MemoryData.empty();
 				var link = IOType.of(value.getClass());

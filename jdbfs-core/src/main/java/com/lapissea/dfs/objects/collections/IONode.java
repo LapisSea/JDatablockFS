@@ -290,6 +290,18 @@ public class IONode<T> extends IOInstance.Unmanaged<IONode<T>> implements Iterab
 	@IOValue
 	private NumberSize nextSize;
 	
+	/**
+	 * Frees only current node data without walking. Dangerous! Only to be used when known no data is being referenced
+	 */
+	void freeWithoutWalk() throws IOException{
+		var provider = getDataProvider();
+		var ptr      = getPointer();
+		provider.getSource().openIOTransaction(() -> {
+			provider.getMemoryManager().freeChains(List.of(ptr));
+			notifyFreed();
+		});
+	}
+	
 	public IONode(DataProvider provider, Chunk identity, IOType typeDef, T val, IONode<T> next) throws IOException{
 		this(provider, identity, typeDef);
 		
