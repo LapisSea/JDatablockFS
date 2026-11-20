@@ -97,7 +97,7 @@ public final class IOFieldInlineSealedObject<CTyp extends IOInstance<CTyp>, Valu
 		
 		initSizeDescriptor(universe.makeSizeDescriptor(
 			nullable(), circularDep,
-			(p, inst) -> get(null, inst))
+			(p, inst) -> get(p, inst))
 		);
 	}
 	

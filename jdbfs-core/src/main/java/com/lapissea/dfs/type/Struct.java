@@ -520,8 +520,8 @@ public sealed class Struct<T extends IOInstance<T>> extends StagedInit implement
 	}
 	
 	private boolean instanceTypeCanHavePointers(Class<?> type){
-		if(!IOInstance.isInstance(type)) return false;
-		if(!IOInstance.isManaged(type)) return true;
+		if(!IOInstance.isInstanceOrSealed(type)) return false;
+		if(!SealedUtil.isSealedCached(type) && !IOInstance.isManaged(type)) return true;
 		var uni = SealedUtil.getSealedUniverse(type, false)
 		                    .filter(IOInstance::isInstance)
 		                    .filter(u -> u.universe().contains(this.getType()));
