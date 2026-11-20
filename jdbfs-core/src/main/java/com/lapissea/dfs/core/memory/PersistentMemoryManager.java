@@ -1,5 +1,6 @@
 package com.lapissea.dfs.core.memory;
 
+import com.lapissea.dfs.Utils;
 import com.lapissea.dfs.config.ConfigDefs;
 import com.lapissea.dfs.core.AllocateTicket;
 import com.lapissea.dfs.core.Cluster;
@@ -12,6 +13,7 @@ import com.lapissea.dfs.core.chunk.FreeChunk;
 import com.lapissea.dfs.exceptions.CacheOutOfSync;
 import com.lapissea.dfs.exceptions.FreeWhileUsed;
 import com.lapissea.dfs.exceptions.OutOfBitDepth;
+import com.lapissea.dfs.logging.Log;
 import com.lapissea.dfs.objects.ChunkPointer;
 import com.lapissea.dfs.objects.NumberSize;
 import com.lapissea.dfs.objects.collections.IOList;
@@ -50,6 +52,16 @@ public final class PersistentMemoryManager implements MemoryManager{
 	private final NavigableMap<Integer, NavigableSet<Entry>> bySize      = new TreeMap<>();
 	private final Map<Thread, ArrayDeque<ChunkChainIO>>      openChains  = new IdentityHashMap<>();
 	private final ThreadLocal<ArrayDeque<ChunkChainIO>>      chainStacks = ThreadLocal.withInitial(ArrayDeque::new);
+	
+	
+	private static final int TRACE_OPEN_DEPTH = 64;
+	private static final int MAX_OPEN_TRACES  = 256;
+	
+	private       int                                      leakReportAt = 256;
+	/// Where deeply nested chains were opened, with {@code DEBUG_VALIDATION}. Chains are opened constantly, so a trace is
+	/// only taken past {@link #TRACE_OPEN_DEPTH}, which normal nesting does not reach, and at most {@link #MAX_OPEN_TRACES}
+	/// are kept, so a leak in a long run stops paying for them once there are enough to name the leaking call site.
+	private final IdentityHashMap<ChunkChainIO, Throwable> openTraces   = new IdentityHashMap<>();
 	
 	private ChunkPointer head;
 	private long         lastChipped;
@@ -594,11 +606,7 @@ public final class PersistentMemoryManager implements MemoryManager{
 			context.checkValid();
 			metadataLock.lock();
 			try{
-				if(DEBUG_VALIDATION) try{
-					chain.head.requireReal();
-				}catch(CacheOutOfSync freed){
-					throw new IllegalStateException("Opening a freed chunk", freed);
-				}
+				if(DEBUG_VALIDATION) debugCheckOpening(chain);
 				
 				var thread = Thread.currentThread();
 				var stack  = openChains.get(thread);
@@ -607,9 +615,74 @@ public final class PersistentMemoryManager implements MemoryManager{
 					openChains.put(thread, stack);
 				}
 				stack.push(chain);
+				if(DEBUG_VALIDATION) debugTraceOpened(thread, stack, chain);
 			}finally{ metadataLock.unlock(); }
 		}
 	}
+	
+	private static void debugCheckOpening(ChunkChainIO chain){
+		try{
+			chain.head.requireReal();
+		}catch(CacheOutOfSync freed){
+			throw new IllegalStateException("Opening a freed chunk", freed);
+		}
+	}
+	private void debugTraceOpened(Thread thread, ArrayDeque<ChunkChainIO> stack, ChunkChainIO chain){
+		if(stack.size()<TRACE_OPEN_DEPTH) return;
+		
+		if(openTraces.size()<MAX_OPEN_TRACES){
+			openTraces.put(chain, new Throwable("Chain opened here"));
+		}
+		
+		// Exponential log drop off for leaks to avoid log flood
+		if(stack.size()>=leakReportAt){
+			leakReportAt *= 2;
+			reportOpenChains(thread, stack);
+		}
+	}
+	
+	private void debugTraceClosed(ChunkChainIO chain){
+		if(!openTraces.isEmpty()){
+			openTraces.remove(chain);
+		}
+	}
+	
+	/**
+	 * A deep stack means chains are likely opened and not closed afterward. This detects that issue
+	 */
+	private void reportOpenChains(Thread thread, ArrayDeque<ChunkChainIO> stack){
+		var bySite = new HashMap<String, List<Throwable>>();
+		
+		for(var open : stack){
+			var trace = openTraces.get(open);
+			if(trace == null) continue;
+			bySite.computeIfAbsent(findSite(trace), k -> new ArrayList<>()).add(trace);
+		}
+		
+		var worst = bySite.entrySet().stream().max(Comparator.comparingInt(e -> e.getValue().size()));
+		if(worst.isEmpty()) return;
+		var site = worst.get();
+		Log.warn(
+			"{}#red open chunk chains on thread {}, possibly a leak. {} of the deepest were opened at:\n{}",
+			stack.size(), thread.getName(), site.getValue().size(), Utils.errToStackTrace(site.getValue().getFirst())
+		);
+	}
+	
+	private static String findSite(Throwable trace){
+		for(var frame : trace.getStackTrace()){
+			var cls = frame.getClassName();
+			if(List.of(
+				PersistentMemoryManager.class.getName(),
+				ChunkChainIO.class.getName(),
+				Chunk.class.getName()
+			).contains(cls)){
+				continue;
+			}
+			return frame.toString();
+		}
+		return "unknown";
+	}
+	
 	@Override
 	public void notifyEnd(ChunkChainIO chain){
 		try(var ignored = context.getSource().lockIO()){
@@ -631,6 +704,7 @@ public final class PersistentMemoryManager implements MemoryManager{
 					throw new IllegalStateException("Chain was already closed!");
 				}
 				stack.pop();
+				if(DEBUG_VALIDATION) debugTraceClosed(chain);
 				if(stack.isEmpty()){
 					openChains.remove(Thread.currentThread());
 				}

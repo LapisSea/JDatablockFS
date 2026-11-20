@@ -141,13 +141,19 @@ public final class ChunkChainIO implements RandomIO{
 				}
 			}
 		}finally{
-			if(DEBUG_VALIDATION){
-				if(calcCursorOffset()<0) throw new AssertionError("cursorOffset " + calcCursorOffset() + " < 0");
-				if(calcCursorOffset()>cursor.getSize()) throw new AssertionError("cursorOffset " + calcCursorOffset() + " > " + cursor.getSize());
-				checkCursorInChain();
-			}
+			if(DEBUG_VALIDATION) debugCheckCursor();
 		}
 		
+	}
+	
+	private void debugCheckCursor() throws IOException{
+		if(calcCursorOffset()<0) throw new AssertionError("cursorOffset " + calcCursorOffset() + " < 0");
+		if(calcCursorOffset()>cursor.getSize()) throw new AssertionError("cursorOffset " + calcCursorOffset() + " > " + cursor.getSize());
+		checkCursorInChain();
+	}
+	private void debugCheckCursorCached() throws IOException{
+		cursor.getDataProvider().checkCached(cursor);
+		checkCursorInChain();
 	}
 	
 	public Chunk getCursor(){
@@ -354,10 +360,7 @@ public final class ChunkChainIO implements RandomIO{
 		
 		if(amount<=remaining) return;
 		
-		if(DEBUG_VALIDATION){
-			cursor.getDataProvider().checkCached(cursor);
-			checkCursorInChain();
-		}
+		if(DEBUG_VALIDATION) debugCheckCursorCached();
 		
 		Chunk last = cursor;
 		
