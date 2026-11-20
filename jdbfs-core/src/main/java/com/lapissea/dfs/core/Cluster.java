@@ -204,6 +204,7 @@ public final class Cluster implements DataProvider{
 		@IONullability(NULLABLE)
 		private IOTypeDB.PersistentDB db;
 		
+		/// Raw pointer to chunk: deliberately not [ChunkPointer] for special handling
 		private long firstFreeChunk;
 		
 		@Override

@@ -758,6 +758,7 @@ public final class Chunk extends IOInstance.Managed<Chunk> implements RandomIO.C
 		return provider.isLastPhysical(this);
 	}
 	
+	/// Skips free chunks, returns the next allocated physical [Chunk] (if any)
 	@Nullable
 	public Chunk nextPhysical() throws IOException{
 		long position = dataEnd();
