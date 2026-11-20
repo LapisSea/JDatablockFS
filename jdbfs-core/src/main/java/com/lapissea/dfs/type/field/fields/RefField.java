@@ -153,10 +153,26 @@ public abstract sealed class RefField<T extends IOInstance<T>, Type> extends IOF
 						var ref = getRef(instance);
 						if(ref != null && !ref.isNull()) throw new IllegalStateException();
 					}
-					if(!allowExternalMod) throw new RuntimeException("data modification should not be done here");
+					if(!allowExternalMod) throw newReferenceWhileMeasuring(instance, val);
 					return allocNew(provider, val);
 				}
 			}));
+		}
+		
+		/**
+		 * Storing a value usually measures it to allocate needed space first.
+		 * Measuring can not allocate the memory so it can not measure how big it will be.<br/>
+		 * TODO: Allocate a value's new references, also in its inline children and arrays, before it is measured for
+		 *       storage, so maps, sets, linked lists, variable size list elements, reference targets and arrays can hold
+		 *       values with new references
+		 */
+		private IllegalStateException newReferenceWhileMeasuring(T instance, ValueType val){
+			var owner = instance.getThisStruct().cleanName();
+			return new IllegalStateException(
+				owner + "." + getName() + " holds a new " + val.getClass().getSimpleName() + " that is not allocated yet, but " + owner +
+				" is being measured before it is written, which can not allocate it. A value with new references can only be written" +
+				" into existing space. Store the value first so its references get allocated"
+			);
 		}
 		
 		protected abstract ValueType newDefault();

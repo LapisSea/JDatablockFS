@@ -7,6 +7,7 @@ import com.lapissea.dfs.io.instancepipe.StructPipe;
 import com.lapissea.dfs.io.impl.MemoryData;
 import com.lapissea.dfs.objects.ChunkPointer;
 import com.lapissea.dfs.objects.Reference;
+import com.lapissea.dfs.objects.collections.LinkedIOList;
 import com.lapissea.dfs.type.IOInstance;
 import com.lapissea.dfs.type.MemoryWalker;
 import com.lapissea.dfs.type.field.IOField;
@@ -19,10 +20,12 @@ import java.util.ArrayList;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * An inline instance allocates what its references point to while it is written. Debug validation used to measure it
- * before that, which can not allocate, so writing one with a new reference through its pipe failed.
+ * before that, which can not allocate, so writing one with a new reference through its pipe failed. Storage that
+ * measures a value first still can not, and has to say so clearly.
  */
 public class InlineReferenceWriteTests{
 
@@ -52,6 +55,12 @@ public class InlineReferenceWriteTests{
 		public Plain(){ }
 	}
 
+	public static class Top extends IOInstance.Managed<Top>{
+		@IOValue @IOValue.Reference @IONullability(IONullability.Mode.NULLABLE) Payload ref;
+		
+		public Top(){ }
+	}
+	
 	public static class Opt extends IOInstance.Managed<Opt>{
 		@IOValue Optional<Inner> opt = Optional.empty();
 		@IOValue long after;
@@ -114,5 +123,17 @@ public class InlineReferenceWriteTests{
 		assertThat(inner.tag).isEqualTo(6);
 		assertThat(inner.ref.value).isEqualTo(33);
 		assertThat(walked).containsExactly(33L);
+	}
+	
+	/// A linked list node measures its value to allocate it, which can not allocate the value's new reference.
+	@Test
+	public void newReferenceInMeasuredStorageExplains() throws Exception{
+		var cluster = Cluster.emptyMem();
+		LinkedIOList<Top> list = cluster.roots().request("list", LinkedIOList.class, Top.class);
+		var top = new Top();
+		top.ref = new Payload(1);
+		assertThatThrownBy(() -> list.add(top))
+			.hasStackTraceContaining("Top.ref holds a new Payload that is not allocated yet")
+			.hasStackTraceContaining("Store the value first");
 	}
 }
