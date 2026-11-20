@@ -203,8 +203,8 @@ public class MemoryWalker{
 		var plan = pipe.getReferenceWalkPlan();
 		f.ioPool = instanceStruct.allocVirtualVarPool(IO);
 		
-		if(plan.measures){
-			pipe.generateForMeasuring(f.ioPool, provider, instance);
+		if(plan.needsGeneratedFields){
+			pipe.generateValues(f.ioPool, provider, instance);
 		}
 		
 		var res = walkSteps(f, plan);

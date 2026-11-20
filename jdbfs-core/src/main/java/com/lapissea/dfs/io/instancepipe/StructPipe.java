@@ -61,7 +61,15 @@ import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 import java.lang.reflect.ParameterizedType;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.OptionalLong;
+import java.util.Set;
+import java.util.StringJoiner;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 
@@ -290,6 +298,12 @@ public abstract class StructPipe<T extends IOInstance<T>> extends StagedInit imp
 				builder.nullGuard(field, refi, refVal, vali);
 			}
 			
+			if(field.getStorageProxy() != null){
+				// Fields with storage proxy do not store anything
+				builder.skipField(field);
+				continue;
+			}
+			
 			if(field.typeFlag(IOField.PRIMITIVE_OR_ENUM_FLAG) || field.typeFlag(IOField.HAS_NO_POINTERS_FLAG)){
 				builder.skipField(field);
 				continue;
@@ -324,11 +338,6 @@ public abstract class StructPipe<T extends IOInstance<T>> extends StagedInit imp
 				continue;
 			}
 			Class<?> type = accessor.getType();
-			if(type == Optional.class){
-				var genTyp = accessor.getGenericType(null);
-				var valTyp = IOFieldTools.unwrapOptionalTypeRequired(genTyp);
-				type = Utils.typeToRaw(valTyp);
-			}
 			
 			if(field.typeFlag(IOField.IO_INSTANCE_FLAG)){
 				if(Struct.canUnknownHavePointers(type)){
@@ -789,11 +798,9 @@ public abstract class StructPipe<T extends IOInstance<T>> extends StagedInit imp
 		waitForState(LOCAL_DATA);
 		return generators != null;
 	}
-	/**
-	 * Fills generated virtual values, such as the number sizes in the IO pool, that measuring fields needs.
-	 * Only computes values and fails instead of allocating or changing anything
-	 */
-	public void generateForMeasuring(VarPool<T> ioPool, DataProvider provider, T instance) throws IOException{
+	
+	/// Fills generated virtual values, this is may be called manually for byte positioning, or measuring
+	public void generateValues(VarPool<T> ioPool, DataProvider provider, T instance) throws IOException{
 		generateAll(ioPool, provider, instance, false);
 	}
 	private void generateAll(VarPool<T> ioPool, DataProvider provider, T instance, boolean allowExternalMod) throws IOException{

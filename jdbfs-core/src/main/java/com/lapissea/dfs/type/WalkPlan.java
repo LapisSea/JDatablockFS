@@ -1,7 +1,9 @@
 package com.lapissea.dfs.type;
 
 import com.lapissea.dfs.type.field.IOField;
+import com.lapissea.dfs.type.field.StoragePool;
 import com.lapissea.dfs.type.field.fields.reflection.InstanceCollection;
+import com.lapissea.iterableplus.Iters;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -219,30 +221,22 @@ public final class WalkPlan{
 	
 	final Step[]  steps;
 	final int     guardCount;
-	/**
-	 * If the walked unmanaged instance continues with its dynamic fields
-	 */
+	/// If the walked unmanaged instance continues with its dynamic fields
 	final boolean unmanagedRest;
-	/**
-	 * If a field gets measured, which needs the generated values of the IO pool
-	 */
-	final boolean measures;
+	/// If the walked plan needs to call generators for fields
+	final boolean needsGeneratedFields;
 	
 	private WalkPlan(Step[] steps, int guardCount, boolean unmanagedRest){
 		this.steps = steps;
 		this.guardCount = guardCount;
 		this.unmanagedRest = unmanagedRest;
-		var m = false;
-		for(var s : steps){
-			if(s.kind == SKIP_SIZED || isPointerKind(s.kind) && s.advance){
-				m = true;
-				break;
-			}
-		}
-		this.measures = m;
+		this.needsGeneratedFields = Iters.of(steps).anyMatch(s -> {
+			if(s.kind == SKIP_SIZED) return true;
+			return isPointerKind(s.kind) && (s.advance || s.field != null && s.field.isVirtual(StoragePool.IO));
+		});
 	}
 	
-	public boolean measures(){ return measures; }
+	public boolean measures(){ return needsGeneratedFields; }
 	
 	@Override
 	public String toString(){

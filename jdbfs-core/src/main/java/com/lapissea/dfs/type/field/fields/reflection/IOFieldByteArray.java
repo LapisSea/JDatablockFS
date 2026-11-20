@@ -80,6 +80,9 @@ public final class IOFieldByteArray<T extends IOInstance<T>> extends NullFlagCom
 		}
 	}
 	
+	@Override
+	public IOField<T, ?> getStorageProxy(){ return compressed; }
+	
 	private static final byte[] DEFAULT_VAL = new byte[0];
 	@Override
 	public byte[] get(VarPool<T> ioPool, T instance){

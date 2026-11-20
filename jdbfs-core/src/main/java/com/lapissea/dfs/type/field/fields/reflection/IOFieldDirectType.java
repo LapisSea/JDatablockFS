@@ -34,6 +34,10 @@ import java.util.Set;
 
 import static com.lapissea.dfs.type.field.StoragePool.IO;
 
+/// Stores [Type] values directly. It does so by getting an ID in the database type registry.
+///
+/// This is an unsafe value as it may not be possible to read a database that stores a type that is no longer present!
+/// Especially if it is an [IOInstance.Unmanaged]
 @IOUnsafeValue.Mark
 public final class IOFieldDirectType<T extends IOInstance<T>> extends NullFlagCompanyField<T, Type> implements SpecializedGenerator{
 	
@@ -92,6 +96,9 @@ public final class IOFieldDirectType<T extends IOInstance<T>> extends NullFlagCo
 		super.init(fields);
 		id = fields.requireExactInt(FieldNames.ID(getAccessor()));
 	}
+	
+	@Override
+	public IOField<T, ?> getStorageProxy(){ return id; }
 	
 	@Override
 	public List<ValueGeneratorInfo<T, ?>> getGenerators(){

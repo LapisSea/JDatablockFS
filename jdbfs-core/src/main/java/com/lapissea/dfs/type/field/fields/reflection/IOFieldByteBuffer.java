@@ -84,6 +84,9 @@ public final class IOFieldByteBuffer<T extends IOInstance<T>> extends NullFlagCo
 	}
 	
 	@Override
+	public IOField<T, ?> getStorageProxy(){ return compressed; }
+	
+	@Override
 	public ByteBuffer get(VarPool<T> ioPool, T instance){
 		return getNullable(ioPool, instance, () -> ByteBuffer.allocate(0));
 	}

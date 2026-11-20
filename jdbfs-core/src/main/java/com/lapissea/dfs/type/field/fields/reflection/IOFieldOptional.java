@@ -126,6 +126,8 @@ public final class IOFieldOptional<T extends IOInstance<T>, V> extends IOField<T
 		//noinspection unchecked
 		valueField = (IOField<T, V>)fields.requireByName(FieldNames.companionValueFlag(getAccessor()));
 	}
+	@Override
+	public IOField<T, ?> getStorageProxy(){ return valueField; }
 	
 	@Override
 	public List<ValueGeneratorInfo<T, ?>> getGenerators(){

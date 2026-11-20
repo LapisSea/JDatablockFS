@@ -536,6 +536,10 @@ public abstract sealed class IOField<T extends IOInstance<T>, ValueType> impleme
 		return Optional.empty();
 	}
 	
+	/// If a field returns non-null here, it is indicating that it does not store anything and only reads, or parses data from another field.
+	/// May only be read after the [#init(FieldSet)] function is called
+	public IOField<T, ?> getStorageProxy(){ return null; }
+	
 	public GenericContext makeContext(GenericContext parent){
 		var acc = getAccessor();
 		if(parent == null && acc.genericTypeHasArgs()){
