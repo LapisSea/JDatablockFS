@@ -721,28 +721,17 @@ public abstract class StructPipe<T extends IOInstance<T>> extends StagedInit imp
 	}
 	
 	protected final void writeIOFields(FieldSet<T> fields, VarPool<T> ioPool, DataProvider provider, ContentWriter dest, T instance) throws IOException{
+		generateAll(ioPool, provider, instance, true);
+		
 		ContentOutputBuilder destBuff = null;
-		ContentWriter        target;
-		boolean              close    = false;
-		
+		ContentWriter        target   = dest;
 		if(DEBUG_VALIDATION){
-			var safe = validateAndSafeDestination(fields, ioPool, provider, dest, instance);
-			if(safe != null){
-				dest = safe;
-				close = true;
-			}
-		}
-		
-		if(dest.isDirect()){
-			var siz = getSizeDescriptor().calcAllocSize(WordSpace.BYTE);
-			destBuff = new ContentOutputBuilder((int)siz);
+			// First buffering then checking...
+			destBuff = new ContentOutputBuilder();
 			target = destBuff;
-		}else{
-			target = dest;
-		}
-		
-		if(!DEBUG_VALIDATION){
-			generateAll(ioPool, provider, instance, true);
+		}else if(dest.isDirect()){
+			destBuff = new ContentOutputBuilder((int)getSizeDescriptor().calcAllocSize(WordSpace.BYTE));
+			target = destBuff;
 		}
 		
 		try{
@@ -751,12 +740,8 @@ public abstract class StructPipe<T extends IOInstance<T>> extends StagedInit imp
 			throw VaryingSize.makeInvalid(fields, ioPool, instance, e);
 		}
 		
-		if(destBuff != null){
-			destBuff.writeTo(dest);
-		}
-		if(close){
-			dest.close();
-		}
+		if(DEBUG_VALIDATION) checkWrittenSize(fields, ioPool, provider, instance, destBuff.size());
+		if(destBuff != null) destBuff.writeTo(dest);
 	}
 	
 	protected void writeFields(FieldSet<T> fields, VarPool<T> ioPool, DataProvider provider, ContentWriter dest, T instance) throws IOException{
@@ -766,21 +751,18 @@ public abstract class StructPipe<T extends IOInstance<T>> extends StagedInit imp
 		}
 	}
 	
-	private ContentWriter validateAndSafeDestination(FieldSet<T> fields, VarPool<T> ioPool, DataProvider provider, ContentWriter dest, T instance) throws IOException{
-		generateAll(ioPool, provider, instance, true);
-		if(instance instanceof IOInstance.Unmanaged) return null;
+	private void checkWrittenSize(FieldSet<T> fields, VarPool<T> ioPool, DataProvider provider, T instance, long written){
+		if(instance instanceof IOInstance.Unmanaged) return;
 		var siz = getSizeDescriptor().calcUnknown(ioPool, provider, instance, WordSpace.BYTE);
 		
 		var sum = 0L;
 		for(IOField<T, ?> field : fields){
-			var desc  = field.getSizeDescriptor();
-			var bytes = desc.calcUnknown(ioPool, provider, instance, WordSpace.BYTE);
-			sum += bytes;
+			sum += field.getSizeDescriptor().calcUnknown(ioPool, provider, instance, WordSpace.BYTE);
 		}
 		
-		if(sum != siz){
+		if(sum != siz || siz != written){
 			StringJoiner sj = new StringJoiner("\n");
-			sj.add("total " + siz);
+			sj.add("total " + siz + ", written " + written + " on " + instance);
 			for(IOField<T, ?> field : fields){
 				var desc  = field.getSizeDescriptor();
 				var bytes = desc.calcUnknown(ioPool, provider, instance, WordSpace.BYTE);
@@ -788,10 +770,6 @@ public abstract class StructPipe<T extends IOInstance<T>> extends StagedInit imp
 			}
 			throw new RuntimeException(sj.toString());
 		}
-		
-		return dest.writeTicket(siz).requireExact((written, expected) -> {
-			return new IOException(written + " " + expected + " on " + instance);
-		}).submit();
 	}
 	
 	private boolean hasGenerators(){
@@ -866,17 +844,17 @@ public abstract class StructPipe<T extends IOInstance<T>> extends StagedInit imp
 		}
 	}
 	
+	/// Measured once written, for the same reason as {@link #writeIOFields}: an inline child allocates its references while it is written.
 	protected final void writeFieldKnownSize(VarPool<T> ioPool, DataProvider provider, ContentWriter target, T instance, IOField<T, ?> field) throws IOException{
-		var desc     = field.getSizeDescriptor();
-		var bytes    = desc.calcUnknown(ioPool, provider, instance, WordSpace.BYTE);
-		var safeBuff = target.writeTicket(bytes).requireExact().submit();
-		field.writeReported(ioPool, provider, safeBuff, instance);
+		var buff = new ContentOutputBuilder();
+		field.writeReported(ioPool, provider, buff, instance);
 		
-		try{
-			safeBuff.close();
-		}catch(Exception e){
-			throw new IOException(TextUtil.toString(field) + " - " + field.getClass().getSimpleName() + " (" + Utils.toShortString(field.get(ioPool, instance)) + ") did not write correctly", e);
+		var bytes = field.getSizeDescriptor().calcUnknown(ioPool, provider, instance, WordSpace.BYTE);
+		if(buff.size() != bytes){
+			throw new IOException(TextUtil.toString(field) + " - " + field.getClass().getSimpleName() + " (" + Utils.toShortString(field.get(ioPool, instance)) +
+			                      ") did not write correctly, wrote " + buff.size() + " bytes but measures " + bytes);
 		}
+		buff.writeTo(target);
 	}
 	
 	public void writeSingleField(DataProvider provider, RandomIO dest, IOField<T, ?> selectedField, T instance) throws IOException{
