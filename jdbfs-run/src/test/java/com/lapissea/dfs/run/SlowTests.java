@@ -26,8 +26,8 @@ import com.lapissea.dfs.objects.collections.LinkedIOList;
 import com.lapissea.dfs.run.checked.CheckIOList;
 import com.lapissea.dfs.run.checked.CheckMap;
 import com.lapissea.dfs.run.checked.CheckSet;
-import com.lapissea.dfs.tools.logging.DataLogger;
-import com.lapissea.dfs.tools.logging.LoggedMemoryUtils;
+import com.lapissea.dfs.inspect.DBLogConnection;
+import com.lapissea.dfs.inspect.logging.LoggedMemoryUtils;
 import com.lapissea.dfs.type.IOInstance;
 import com.lapissea.dfs.type.IOType;
 import com.lapissea.dfs.type.StagedInit;
@@ -111,8 +111,8 @@ public class SlowTests{
 	}
 	
 	private static TestUtils.Task<Exception> createIoMultiWriteTask(){
-		var logger = new LateInit<>(() -> DataLogger.Blank.INSTANCE);
-//		var logger=LoggedMemoryUtils.createLoggerFromConfig();
+		var connection = DBLogConnection.Blank.INSTANCE;
+//		var connection = LoggedMemoryUtils.createConnectionFromConfig().get();
 		
 		return (r, iter) -> {
 			try{
@@ -131,7 +131,7 @@ public class SlowTests{
 				
 				Chunk head;
 				
-				IOInterface mem = LoggedMemoryUtils.newLoggedMemory("default", logger);
+				IOInterface mem = LoggedMemoryUtils.loggedMemory("default", connection);
 				try(var ignored = mem.startTransaction()){
 					var chunks = new ArrayList<Chunk>();
 					

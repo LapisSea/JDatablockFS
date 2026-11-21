@@ -4,7 +4,7 @@ import com.lapissea.dfs.core.Cluster;
 import com.lapissea.dfs.io.IOInterface;
 import com.lapissea.dfs.io.impl.MemoryData;
 import com.lapissea.dfs.objects.collections.IOList;
-import com.lapissea.dfs.tools.logging.LoggedMemoryUtils;
+import com.lapissea.dfs.inspect.DBLogConnection;
 import com.lapissea.dfs.type.IOInstance;
 
 import java.io.IOException;
@@ -29,7 +29,10 @@ public final class IPs{
 		// set this to true if you have a display server running and this program has a config.json to get a real time display of what is happening
 		boolean useDisplayServer = false;
 		if(useDisplayServer){
-			LoggedMemoryUtils.simpleLoggedMemorySession(IPs::run);
+			try(var remote = new DBLogConnection.OfRemote();
+			    var ses = remote.openSession("default")){
+				run(MemoryData.builder().withOnWrite(ses.getIOHook()).build());
+			}
 		}else{
 			//No need to hassle with a real file, just make an empty in ram IOInterface
 			run(MemoryData.empty());

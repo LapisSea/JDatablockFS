@@ -1,7 +1,10 @@
 package demos.world;
 
 import com.lapissea.dfs.core.Cluster;
-import com.lapissea.dfs.tools.logging.LoggedMemoryUtils;
+import com.lapissea.dfs.inspect.logging.LoggedMemoryUtils;
+import com.lapissea.dfs.inspect.logging.MemoryLogConfig;
+import com.lapissea.dfs.io.impl.MemoryData;
+import com.lapissea.dfs.type.IOInstance;
 import com.lapissea.dfs.utils.RawRandom;
 import com.lapissea.util.LogUtil;
 
@@ -11,7 +14,11 @@ import java.util.stream.IntStream;
 public final class World{
 	
 	public static void main(String[] args) throws IOException{
-		LoggedMemoryUtils.simpleLoggedMemorySession(mem -> {
+		try(var connection = LoggedMemoryUtils.createConnection(MemoryLogConfig.read())){
+			var session = connection.openSession("default");
+			session.clear();
+			var mem = MemoryData.builder().withOnWrite(session.getIOHook()).build();
+			
 			var map = Cluster.init(mem).roots().request("map", Map.class);
 			var r   = new RawRandom(69);
 			for(int x = 0; x<16; x++){
@@ -30,7 +37,7 @@ public final class World{
 				}
 			}
 			LogUtil.println(mem.getIOSize(), "bytes used");
-		});
+		}
 	}
 	
 	

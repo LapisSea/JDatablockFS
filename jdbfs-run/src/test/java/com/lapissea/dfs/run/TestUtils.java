@@ -11,10 +11,10 @@ import com.lapissea.dfs.io.instancepipe.StandardStructPipe;
 import com.lapissea.dfs.io.instancepipe.StructPipe;
 import com.lapissea.dfs.objects.collections.IOList;
 import com.lapissea.dfs.objects.collections.IOMap;
+import com.lapissea.dfs.inspect.DBLogConnection;
+import com.lapissea.dfs.inspect.logging.LoggedMemoryUtils;
 import com.lapissea.dfs.run.checked.CheckIOList;
 import com.lapissea.dfs.run.checked.CheckMap;
-import com.lapissea.dfs.tools.logging.DataLogger;
-import com.lapissea.dfs.tools.logging.LoggedMemoryUtils;
 import com.lapissea.dfs.type.IOInstance;
 import com.lapissea.dfs.type.IOType;
 import com.lapissea.dfs.type.MemoryWalker;
@@ -44,6 +44,7 @@ import org.testng.ITestResult;
 
 import java.io.IOException;
 import java.io.Serializable;
+import java.io.UncheckedIOException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Type;
 import java.util.List;
@@ -61,21 +62,24 @@ import static com.lapissea.dfs.type.StagedInit.STATE_DONE;
 
 public final class TestUtils{
 	
-	private static final LateInit<DataLogger, RuntimeException> LOGGER = LoggedMemoryUtils.createLoggerFromConfig();
+	private static final LateInit.Safe<DBLogConnection> LOGGER = LoggedMemoryUtils.createConnectionFromConfig();
 	
 	private static MemoryData makeRawMem(TestInfo info){
-		return LoggedMemoryUtils.newLoggedMemory(info.name(), LOGGER);
+		return LoggedMemoryUtils.loggedMemory(info.name(), LOGGER.get());
 	}
 	
 	private static void closeSession(String name, boolean deleting){
-		var ses = LOGGER.get().getSession(name);
-		if(deleting){
-			if(ses != DataLogger.Session.Blank.INSTANCE){
-				trace("deleting ok session {}", name);
+		var connection = LOGGER.get();
+		var ses        = connection.openSession(name);
+		try{
+			if(deleting){
+				if(connection.isOpen()) trace("deleting ok session {}", name);
+				ses.delete();
+			}else{
+				ses.close();
 			}
-			ses.delete();
-		}else{
-			ses.finish();
+		}catch(IOException e){
+			throw new UncheckedIOException(e);
 		}
 	}
 	
@@ -368,11 +372,11 @@ public final class TestUtils{
 	public static IOInterface optionallyLoggedMemory(boolean logged, String name) throws IOException{
 		if(!logged) return MemoryData.builder().withRaw(new byte[MagicID.size()]).build();
 		class Lazy{
-			private static final LateInit.Safe<DataLogger> LOGGER = LoggedMemoryUtils.createLoggerFromConfig();
+			private static final LateInit.Safe<DBLogConnection> CONNECTION = LoggedMemoryUtils.createConnectionFromConfig();
 			
-			static{ LogUtil.println("DataLogger made"); }
+			static{ LogUtil.println("DBLogConnection made"); }
 		}
-		var mem = LoggedMemoryUtils.newLoggedMemory(name, Lazy.LOGGER);
+		var mem = LoggedMemoryUtils.loggedMemory(name, Lazy.CONNECTION.get());
 		mem.write(true, new byte[MagicID.size()]);
 		return mem;
 	}

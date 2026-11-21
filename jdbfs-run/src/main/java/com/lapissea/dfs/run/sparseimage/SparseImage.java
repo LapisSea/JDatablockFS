@@ -1,8 +1,9 @@
 package com.lapissea.dfs.run.sparseimage;
 
 import com.lapissea.dfs.core.Cluster;
+import com.lapissea.dfs.inspect.logging.LoggedMemoryUtils;
+import com.lapissea.dfs.io.impl.MemoryData;
 import com.lapissea.dfs.run.Configuration;
-import com.lapissea.dfs.tools.logging.LoggedMemoryUtils;
 import com.lapissea.util.LogUtil;
 
 import java.io.File;
@@ -28,11 +29,11 @@ public final class SparseImage{
 	
 	public static void main(Configuration.View args) throws IOException{
 		String sessionName = "default";
-		var    logger      = LoggedMemoryUtils.createLoggerFromConfig();
 		
-		try{
-			var mem = LoggedMemoryUtils.newLoggedMemory(sessionName, logger);
-			logger.ifInited(l -> l.getSession(sessionName).reset());
+		try(var connection = LoggedMemoryUtils.createConnectionFromConfig().get();
+		    var session = connection.openSession(sessionName)){
+			var mem = MemoryData.builder().withOnWrite(session.getIOHook()).build();
+			session.clear();
 			
 			try{
 				LogUtil.println("init");
@@ -40,13 +41,9 @@ public final class SparseImage{
 				
 				LogUtil.println("run");
 				run(cluster, args);
-				
 			}finally{
-				logger.block();
-				mem.getHook().writeEvent(mem, LongStream.of());
+				session.getIOHook().writeEvent(mem, LongStream.of());
 			}
-		}finally{
-			logger.get().destroy();
 		}
 		LogUtil.println("done");
 	}

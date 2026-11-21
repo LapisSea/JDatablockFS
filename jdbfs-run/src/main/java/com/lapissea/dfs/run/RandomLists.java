@@ -7,8 +7,8 @@ import com.lapissea.dfs.io.impl.MemoryData;
 import com.lapissea.dfs.logging.Log;
 import com.lapissea.dfs.objects.collections.ContiguousIOList;
 import com.lapissea.dfs.objects.collections.IOList;
-import com.lapissea.dfs.tools.logging.DataLogger;
-import com.lapissea.dfs.tools.logging.LoggedMemoryUtils;
+import com.lapissea.dfs.inspect.DBLogConnection;
+import com.lapissea.dfs.inspect.logging.LoggedMemoryUtils;
 import com.lapissea.dfs.type.IOInstance;
 import com.lapissea.dfs.type.field.annotations.IODependency;
 import com.lapissea.dfs.type.field.annotations.IOValue;
@@ -17,13 +17,13 @@ import com.lapissea.fuzz.FuzzingRunner;
 import com.lapissea.fuzz.FuzzingStateEnv;
 import com.lapissea.fuzz.Plan;
 import com.lapissea.fuzz.RunMark;
-import com.lapissea.util.LateInit;
 import com.lapissea.util.LogUtil;
 import com.lapissea.util.NanoTimer;
 import com.lapissea.util.UtilL;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -49,29 +49,33 @@ public final class RandomLists{
 	}
 	
 	public static void main(Configuration.View conf){
-		var logger = LoggedMemoryUtils.createLoggerFromConfig();
-		var err    = new Throwable[1];
+		var connection = LoggedMemoryUtils.createConnectionFromConfig();
+		var err        = new Throwable[1];
 		try(var exec = Executors.newVirtualThreadPerTaskExecutor()){
 			for(int i = conf.getInt("min", 1), max = conf.getInt("max", 20); i<=max; i++){
 				var listCount = i;
 				
-				var mem = LoggedMemoryUtils.newLoggedMemory("l" + i, logger);
+				var mem = LoggedMemoryUtils.loggedMemory("l" + i, connection.get());
 				if(conf.getBoolean("async", true)){
 					exec.execute(() -> {
 						if(err[0] != null) return;
 						try{
-							runRandomLists(listCount, logger, false, mem, 500);
+							runRandomLists(listCount, connection.get(), false, mem, 500);
 						}catch(Throwable t){
 							err[0] = t;
 						}
 					});
 					UtilL.sleep(10);
 				}else{
-					runRandomLists(listCount, logger, false, mem, 500);
+					runRandomLists(listCount, connection.get(), false, mem, 500);
 				}
 			}
 		}finally{
-			logger.get().destroy();
+			try{
+				connection.get().close();
+			}catch(IOException e){
+				throw new UncheckedIOException(e);
+			}
 		}
 		if(err[0] != null) throw UtilL.uncheckedThrow(err[0]);
 	}
@@ -83,19 +87,18 @@ public final class RandomLists{
 		return new FuzzingRunner<>(new FuzzingStateEnv.Marked<Work, Object, RuntimeException>(){
 			@Override
 			public void applyAction(Work work, long actionIndex, Object o, RunMark mark){
-				LateInit.Safe<DataLogger> logger;
-				CursorIOData              mem;
+				DBLogConnection connection = null;
+				CursorIOData    mem;
 				if(mark.hasSequence()){
 					//Load up debugging tools for when error is found
-					logger = LoggedMemoryUtils.createLoggerFromConfig();
-					mem = LoggedMemoryUtils.newLoggedMemory("l" + work, logger);
+					connection = LoggedMemoryUtils.createConnectionFromConfig().get();
+					mem = LoggedMemoryUtils.loggedMemory("l" + work, connection);
 				}else{
 					//Fuzzing stage
 					mem = MemoryData.empty();
-					logger = new LateInit.Safe<>(() -> DataLogger.Blank.INSTANCE, Runnable::run);
 				}
 				
-				runRandomLists(work.lists, logger, true, mem, work.iters);
+				runRandomLists(work.lists, connection, true, mem, work.iters);
 			}
 			@Override
 			public Work create(RandomGenerator random, long sequenceIndex, RunMark mark) throws RuntimeException{
@@ -159,7 +162,7 @@ public final class RandomLists{
 		public List<Item> inventory = new ArrayList<>();
 	}
 	
-	private static void runRandomLists(int listCount, LateInit.Safe<DataLogger> logger, boolean close, CursorIOData mem, int iters){
+	private static void runRandomLists(int listCount, DBLogConnection connection, boolean close, CursorIOData mem, int iters){
 		Log.info("{#purpleStarting: {} lists#}", listCount);
 		try{
 			var rand = new RawRandom((long)listCount<<4);
@@ -177,8 +180,7 @@ public final class RandomLists{
 					cl.roots().drop("list" + i);
 				}
 			}finally{
-				if(logger != null){
-					logger.block();
+				if(connection != null){
 					var h = mem.getHook();
 					if(h != null) h.writeEvent(mem, LongStream.of());
 				}
@@ -186,7 +188,9 @@ public final class RandomLists{
 		}catch(Throwable e){
 			throw new RuntimeException("AAAAA " + listCount, e);
 		}finally{
-			if(logger != null && close) logger.get().destroy();
+			if(connection != null && close){
+				UtilL.closeSilently(connection);
+			}
 		}
 	}
 	

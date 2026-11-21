@@ -3,8 +3,8 @@ package com.lapissea.dfs.run;
 import com.lapissea.dfs.core.Cluster;
 import com.lapissea.dfs.io.IOInterface;
 import com.lapissea.dfs.io.impl.MemoryData;
-import com.lapissea.dfs.tools.logging.DataLogger;
-import com.lapissea.dfs.tools.logging.LoggedMemoryUtils;
+import com.lapissea.dfs.inspect.DBLogConnection;
+import com.lapissea.dfs.inspect.logging.LoggedMemoryUtils;
 import com.lapissea.dfs.type.IOInstance;
 import com.lapissea.dfs.type.field.IOField;
 import com.lapissea.dfs.type.field.annotations.IOValue;
@@ -67,10 +67,10 @@ public class VersioningTests{
 		return data.getSource().readAll();
 	}
 	
-	private static final LateInit<DataLogger, RuntimeException> LOGGER = LoggedMemoryUtils.createLoggerFromConfig();
+	private static final LateInit.Safe<DBLogConnection> CONNECTION = LoggedMemoryUtils.createConnectionFromConfig();
 	
 	private static <T> Cluster versionedCl(Class<T> type, byte[] bb) throws IOException{
-		IOInterface mem = LoggedMemoryUtils.newLoggedMemory(type.getName(), LOGGER);
+		IOInterface mem = LoggedMemoryUtils.loggedMemory(type.getName(), CONNECTION.get());
 		mem.write(0, true, bb);
 		return new Cluster(mem);
 	}
