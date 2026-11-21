@@ -48,7 +48,7 @@ public final class FrameDB implements Closeable{
 			if(maxDepth<1 || maxPatchBytes<1 || maxParts<1) throw new IllegalArgumentException("Diff budgets must be positive");
 		}
 		public static DiffPolicy defaults(){ return new DiffPolicy(Integer.getInteger("dfs.inspect.diff.maxDepth", 50), Long.getLong("dfs.inspect.diff.maxPatchBytes", 8L*1024*1024), Integer.getInteger("dfs.inspect.diff.maxParts", 4096), Boolean.getBoolean("dfs.inspect.diff.verifySquashes")); }
-		long byteBudget(long size)         { return Math.clamp(size*2, 65536L, maxPatchBytes); }
+		long byteBudget(long size)         { return Math.clamp(size*2, Math.min(65536L, maxPatchBytes), maxPatchBytes); }
 	}
 	
 	private final DiffPolicy    policy;
@@ -335,8 +335,7 @@ public final class FrameDB implements Closeable{
 						yield fullFrame(f, current);
 					}
 					
-					var applied = FrameUtils.applyDiff(base, rebased.blocks(), rebased.newSize().orElse(-1));
-					if(policy.verifySquashes() && !Arrays.equals(current, applied)){
+					if(policy.verifySquashes() && !Arrays.equals(current, FrameUtils.applyDiff(base, rebased.blocks(), rebased.newSize().orElse(-1)))){
 						throw new IOException("Rebased diff verification failed: " + f.uid());
 					}
 					
@@ -375,8 +374,8 @@ public final class FrameDB implements Closeable{
 		var  prev  = parent;
 		var chain = switch(ioFrame){
 			case IOFrame.Full full -> ChainInfo.of(full);
-			case IOFrame.Diff diff when diff.previousID == ((IPC.DiffFrame)frame).prevUid() -> prev.extend(diff);
-			case IOFrame.Diff diff when diff.previousID == prev.base().uid() -> ChainInfo.of(prev.base()).extend(diff);
+			case IOFrame.Diff diff when prev != null && diff.previousID == ((IPC.DiffFrame)frame).prevUid() -> prev.extend(diff);
+			case IOFrame.Diff diff when prev != null && diff.previousID == prev.base().uid() -> ChainInfo.of(prev.base()).extend(diff);
 			case IOFrame.Diff diff -> chainInfo(getFrames(name), diff.uid);
 		};
 		
