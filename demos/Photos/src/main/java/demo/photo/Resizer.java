@@ -1,8 +1,8 @@
 package demo.photo;
 
-import com.lapissea.vec.Vec2f;
-import com.lapissea.vec.interf.IVec2iR;
+import org.joml.Vector2fc;
+import org.joml.Vector2ic;
 
 interface Resizer{
-	IVec2iR resize(Vec2f value, IVec2iR size);
+	Vector2ic resize(Vector2fc value, Vector2ic size);
 }
