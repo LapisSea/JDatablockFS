@@ -5,10 +5,10 @@
 	<modelVersion>4.0.0</modelVersion>
 	
 	<properties>
-		<github.spair.version>1.86.11</github.spair.version>
-		<lwjgl.version>3.4.1</lwjgl.version>
-		<joml.version>1.10.5</joml.version>
-		<lwjgl.natives>natives-windows</lwjgl.natives>
+		<java.version>21</java.version>
+		<github.spair.version>1.92.7.1</github.spair.version>
+		<lwjgl.version>3.4.3</lwjgl.version>
+		<joml.version>1.10.9</joml.version>
 	</properties>
 	
 	<parent>
@@ -38,7 +38,7 @@
 		<dependency>
 			<groupId>com.github.lapissea</groupId>
 			<artifactId>glfw-window</artifactId>
-			<version>1.1.1</version>
+			<version>2.0</version>
 		</dependency>
 		
 		<dependency>
@@ -55,6 +55,19 @@
 		</dependency>
 		<dependency>
 			<groupId>org.lwjgl</groupId>
+			<artifactId>lwjgl-shaderc</artifactId>
+		</dependency>
+		<dependency>
+			<groupId>org.lwjgl</groupId>
+			<artifactId>lwjgl-stb</artifactId>
+		</dependency>
+		<dependency>
+			<groupId>org.lwjgl</groupId>
+			<artifactId>lwjgl-jemalloc</artifactId>
+		</dependency>
+		
+		<dependency>
+			<groupId>org.lwjgl</groupId>
 			<artifactId>lwjgl</artifactId>
 			<classifier>${lwjgl.natives}</classifier>
 		</dependency>
@@ -68,6 +81,22 @@
 			<artifactId>lwjgl-opengl</artifactId>
 			<classifier>${lwjgl.natives}</classifier>
 		</dependency>
+		<dependency>
+			<groupId>org.lwjgl</groupId>
+			<artifactId>lwjgl-shaderc</artifactId>
+			<classifier>${lwjgl.natives}</classifier>
+		</dependency>
+		<dependency>
+			<groupId>org.lwjgl</groupId>
+			<artifactId>lwjgl-stb</artifactId>
+			<classifier>${lwjgl.natives}</classifier>
+		</dependency>
+		<dependency>
+			<groupId>org.lwjgl</groupId>
+			<artifactId>lwjgl-jemalloc</artifactId>
+			<classifier>${lwjgl.natives}</classifier>
+		</dependency>
+		
 		<dependency>
 			<groupId>org.joml</groupId>
 			<artifactId>joml</artifactId>
@@ -77,7 +106,7 @@
 		<dependency>
 			<groupId>com.esotericsoftware</groupId>
 			<artifactId>kryo</artifactId>
-			<version>5.6.2</version>
+			<version>5.7.1</version>
 		</dependency>
 		<dependency>
 			<groupId>com.google.code.gson</groupId>
@@ -96,7 +125,31 @@
 			<version>${github.spair.version}</version>
 			<scope>compile</scope>
 		</dependency>
-	
+		<dependency>
+			<groupId>io.github.spair</groupId>
+			<artifactId>imgui-java-natives-windows</artifactId>
+			<version>${github.spair.version}</version>
+			<scope>runtime</scope>
+		</dependency>
+		<dependency>
+			<groupId>io.github.spair</groupId>
+			<artifactId>imgui-java-natives-linux</artifactId>
+			<version>${github.spair.version}</version>
+			<scope>runtime</scope>
+		</dependency>
+		<dependency>
+			<groupId>io.github.spair</groupId>
+			<artifactId>imgui-java-natives-macos</artifactId>
+			<version>${github.spair.version}</version>
+			<scope>runtime</scope>
+		</dependency>
+		
+		<dependency>
+			<groupId>net.java.dev.jna</groupId>
+			<artifactId>jna</artifactId>
+			<version>5.19.1</version>
+		</dependency>
+
 	</dependencies>
 	
 	<dependencyManagement>
@@ -122,6 +175,16 @@
 				<enabled>true</enabled>
 			</snapshots>
 		</repository>
+		<repository>
+			<id>central-snapshots</id>
+			<url>https://central.sonatype.com/repository/maven-snapshots</url>
+			<releases>
+				<enabled>false</enabled>
+			</releases>
+			<snapshots>
+				<enabled>true</enabled>
+			</snapshots>
+		</repository>
 	</repositories>
 	
 	<profiles>
@@ -130,12 +193,32 @@
 			<activation>
 				<os>
 					<family>unix</family>
+					<name>linux</name>
 					<arch>amd64</arch>
 				</os>
 			</activation>
 			<properties>
 				<lwjgl.natives>natives-linux</lwjgl.natives>
 			</properties>
+		</profile>
+		<profile>
+			<id>lwjgl-natives-macos-x86_64</id>
+			<activation>
+				<os>
+					<family>mac</family>
+					<arch>x86_64</arch>
+				</os>
+			</activation>
+			<properties>
+				<lwjgl.natives>natives-macos</lwjgl.natives>
+			</properties>
+			<dependencies>
+				<dependency>
+					<groupId>org.lwjgl</groupId>
+					<artifactId>lwjgl-vulkan</artifactId>
+					<classifier>natives-macos</classifier>
+				</dependency>
+			</dependencies>
 		</profile>
 		<profile>
 			<id>lwjgl-natives-windows-amd64</id>

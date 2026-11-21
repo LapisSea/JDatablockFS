@@ -5,7 +5,7 @@ module JDatablockFS.tools {
 	requires JDatablockFS.lz4;
 	requires jlapisutil;
 	requires IterablePP;
-	requires glfw.window;
+	requires GLFWWindow;
 	requires org.lwjgl.glfw;
 	requires org.lwjgl.opengl;
 	requires com.google.gson;
@@ -14,6 +14,10 @@ module JDatablockFS.tools {
 	
 	requires imgui.lwjgl3;
 	requires imgui.binding;
+	requires org.lwjgl.vulkan;
+	requires org.lwjgl.shaderc;
+	requires org.lwjgl.stb;
+	requires com.sun.jna;
 	
 	exports com.lapissea.dfs.tools.utils;
 	exports com.lapissea.dfs.inspect;
