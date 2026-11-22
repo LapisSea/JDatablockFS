@@ -1,0 +1,331 @@
+package com.lapissea.dfs.tools;
+
+import com.lapissea.dfs.core.DataProvider;
+import com.lapissea.dfs.core.chunk.ChunkChainIO;
+import com.lapissea.dfs.inspect.display.grid.GridRect;
+import com.lapissea.dfs.inspect.display.grid.GridUtils;
+import com.lapissea.dfs.objects.Reference;
+import com.lapissea.iterableplus.IterableIntPP;
+import com.lapissea.iterableplus.IterableLongPP;
+import com.lapissea.iterableplus.IterablePP;
+import com.lapissea.iterableplus.Iters;
+import com.lapissea.util.UtilL;
+import org.joml.Vector2f;
+
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.LongPredicate;
+import java.util.stream.IntStream;
+import java.util.stream.LongStream;
+
+public final class DrawUtils{
+	
+	public record Range(long from, long to){
+		
+		static class Builder{
+			long start;
+			long end;
+			Range build(){
+				return new Range(start, end);
+			}
+			@Override
+			public String toString(){
+				return "Builder{" +
+				       "start=" + start +
+				       ", end=" + end +
+				       '}';
+			}
+		}
+		
+		public static Range fromSize(long start, long size){
+			return new Range(start, start + size);
+		}
+		public static Range fromStartEnd(long start, long end){
+			return new Range(start, end);
+		}
+		
+		public static List<Range> fromInts(IntStream stream){
+			List<Builder> rangesBuild = new ArrayList<>();
+			
+			stream.forEach(i -> {
+				for(var rowRange : rangesBuild){
+					if(rowRange.end == i){
+						rowRange.end++;
+						return;
+					}
+					if(rowRange.start - 1 == i){
+						rowRange.start--;
+						return;
+					}
+				}
+				var r = new Builder();
+				r.start = i;
+				r.end = i + 1;
+				rangesBuild.add(r);
+			});
+			
+			return Iters.from(rangesBuild).map(r -> new Range(r.start, r.end)).toList();
+		}
+		public static List<Range> fromInts(IterableIntPP indexes){
+			List<Builder> rangesBuild = new ArrayList<>();
+			
+			var iter = indexes.iterator();
+			wh:
+			while(iter.hasNext()){
+				var i = iter.nextInt();
+				
+				for(var rowRange : rangesBuild){
+					if(rowRange.end == i){
+						rowRange.end++;
+						continue wh;
+					}
+					if(rowRange.start - 1 == i){
+						rowRange.start--;
+						continue wh;
+					}
+				}
+				var r = new Builder();
+				r.start = i;
+				r.end = i + 1;
+				rangesBuild.add(r);
+			}
+			
+			return Iters.from(rangesBuild).map(r -> new Range(r.start, r.end)).toModList();
+		}
+		public static List<Range> filterRanges(List<Range> ranges, LongPredicate filter){
+			List<Range> actualRanges = new ArrayList<>();
+			var         b            = new Builder();
+			
+			for(Range range : ranges){
+				b.start = range.from();
+				b.end = range.from();
+				for(long i = range.from(); i<range.to(); i++){
+					if(filter.test(i)){
+						b.end = i + 1;
+						continue;
+					}
+					if(b.start != b.end){
+						actualRanges.add(b.build());
+					}
+					for(; i<range.to(); i++){
+						if(filter.test(i)) break;
+					}
+					if(i == range.to()) return actualRanges;
+					b.start = i;
+					b.end = i + 1;
+				}
+				if(b.start != b.end){
+					if(b.start == range.from() && b.end == range.to()){
+						actualRanges.add(range);
+					}else{
+						actualRanges.add(b.build());
+					}
+				}
+			}
+			return actualRanges;
+		}
+		public static List<Range> clamp(List<Range> ranges, long max){
+			for(Range r : ranges){
+				if(r.to>max){
+					return clampFilter(ranges, max);
+				}
+			}
+			return ranges;
+		}
+		private static List<Range> clampFilter(List<Range> ranges, long max){
+			var res = new ArrayList<Range>(ranges.size());
+			for(Range r : ranges){
+				if(r.from>=max) continue;
+				if(r.to>max) res.add(new Range(r.from, max));
+			}
+			return res;
+		}
+		
+		public static IterableLongPP toInts(List<Range> ranges){
+			return Iters.from(ranges).flatMapToLong(Range::longsI);
+		}
+		
+		public boolean isEmpty(){
+			return to == from;
+		}
+		public long size(){
+			return to - from;
+		}
+		public Rect toRect(GridUtils.ByteGridSize size){
+			return toRect(size.bytesPerRow(), size.byteSize());
+		}
+		public Rect toRect(int width, float pixelsPerByte){
+			var xByteFrom = (from%width)*pixelsPerByte;
+			var yByteFrom = (from/width)*pixelsPerByte;
+			var xByteTo   = xByteFrom + pixelsPerByte*size();
+			var yByteTo   = yByteFrom + pixelsPerByte;
+			return Rect.ofWH(xByteFrom, yByteFrom, xByteTo - xByteFrom, yByteTo - yByteFrom);
+		}
+		
+		public IntStream ints(){
+			return IntStream.range(Math.toIntExact(from), Math.toIntExact(to));
+		}
+		public LongStream longs(){
+			return LongStream.range(from, to);
+		}
+		public IterableLongPP longsI(){
+			return Iters.range(from, to);
+		}
+		
+		public boolean isWithin(Range range){
+			return range.from<=from && to<=range.to;
+		}
+		
+		@Override
+		public String toString(){
+			return from + ".." + to;
+		}
+	}
+	
+	public record Rect(float x, float y, float xTo, float yTo){
+		public static Rect ofFromTo(Vector2f from, Vector2f to){
+			return ofFromTo(from.x, from.y, to.x, to.y);
+		}
+		public static Rect ofFromTo(float xFrom, float yFrom, float xTo, float yTo){
+			return new Rect(xFrom, yFrom, xTo, yTo);
+		}
+		public static Rect ofWH(float x, float y, float width, float height){
+			return new Rect(x, y, x + width, y + height);
+		}
+		
+		public float width()  { return xTo - x; }
+		public float height() { return yTo - y; }
+		public float xCenter(){ return (x + xTo)/2; }
+		public float yCenter(){ return (y + yTo)/2; }
+		public float area()   { return width()*height(); }
+		
+		public Rect union(Rect other){
+			var minXFrom = Math.min(x, other.x);
+			var minYFrom = Math.min(y, other.y);
+			var maxXTo   = Math.max(xTo(), other.xTo());
+			var maxYTo   = Math.max(yTo(), other.yTo());
+			return ofFromTo(minXFrom, minYFrom, maxXTo, maxYTo);
+		}
+		
+		public boolean isWithin(Rect other){
+			return other.x<=x && xTo()<=other.xTo() &&
+			       other.y<=y && yTo()<=other.yTo();
+		}
+		public boolean overlaps(Rect other){
+			return x<other.xTo() && xTo()>other.x &&
+			       y<other.yTo() && yTo()>other.y;
+		}
+		
+		public Rect addY(float y){
+			return Rect.ofFromTo(x, this.y + y, x, yTo() + y);
+		}
+		
+		@Override
+		public int hashCode(){
+			return Float.floatToIntBits(x + xTo() + y + yTo());
+		}
+		@Override
+		public String toString(){
+			return "{" +
+			       "x=" + x +
+			       ", y=" + y +
+			       ", width=" + width() +
+			       ", height=" + height() +
+			       '}';
+		}
+	}
+	public static GridRect makeBitRect(GridUtils.ByteGridSize size, long trueOffset, int bitOffset, long siz){
+		var range    = findBestContiguousRange(3, new Range(bitOffset, bitOffset + siz));
+		var byteRect = new Range(trueOffset, trueOffset).toRect(size);
+		var bitRect  = range.toRect(3, size.byteSize()/3);
+		
+		var x = bitRect.x + byteRect.x;
+		var y = bitRect.y + byteRect.y;
+		return new GridRect(x, y, bitRect.width(), bitRect.height());
+	}
+	
+	public static Range findBestContiguousRange(int width, Range range){
+		var start        = (range.from()/width)*width;
+		var nextLineFrom = start + width;
+		if(nextLineFrom>=range.to()) return range;
+		
+		var siz       = range.size();
+		var sizBefore = nextLineFrom - range.from();
+		var sizAfter  = Math.min(width, siz - sizBefore);
+		if(sizBefore>sizAfter) return new Range(range.from(), nextLineFrom);
+		return new Range(nextLineFrom, nextLineFrom + sizAfter);
+	}
+	
+	public static String errorToMessage(Throwable e){
+		StringBuilder message = new StringBuilder(e.getMessage() == null? "" : e.getMessage());
+		var           cause   = e.getCause();
+		while(cause != null){
+			message.append("\nCause: ");
+			if(cause.getMessage() == null) message.append(cause.getClass());
+			else message.append(cause.getMessage());
+			cause = cause.getCause();
+		}
+		return message.toString();
+	}
+	
+	
+	private static double[] deBoor(int k, int degree, int i, double x, double[] knots, double[][] ctrlPoints){
+		if(k == 0){
+			i = Math.max(0, Math.min(ctrlPoints.length - 1, i));
+			return ctrlPoints[i];
+		}else{
+			double   alpha = (x - knots[i])/(knots[i + degree + 1 - k] - knots[i]);
+			double[] p0    = deBoor(k - 1, degree, i - 1, x, knots, ctrlPoints);
+			double[] p1    = deBoor(k - 1, degree, i, x, knots, ctrlPoints);
+			double[] p     = new double[2];
+			p[0] = p0[0]*(1 - alpha) + p1[0]*alpha;
+			p[1] = p0[1]*(1 - alpha) + p1[1]*alpha;
+			return p;
+		}
+	}
+	
+	private static int WhichInterval(double x, double[] knot, int ti){
+		int index = -1;
+		
+		for(int i = 1; i<=ti - 1; i++){
+			if(x<knot[i]){
+				index = i - 1;
+				break;
+			}
+		}
+		if(x == knot[ti - 1]){
+			index = ti - 1;
+		}
+		return index;
+	}
+	
+	/**
+	 * Resolved up front, as the chain IO has to be closed: an open one stays registered with the memory manager, which
+	 * keeps it alive and its chunks pinned. Callers often take only part of the result, which would never close it.
+	 */
+	public static IterablePP<Range> chainRangeResolve(DataProvider cluster, Reference ref, long fieldOffset, long size){
+		var ranges = new ArrayList<Range>();
+		try(var io = new ChunkChainIO(ref.getPtr().dereference(cluster))){
+			io.setPos(ref.getOffset() + fieldOffset);
+			long remaining = size;
+			while(remaining>0){
+				var  cursorOff = io.calcCursorOffset();
+				var  cursor    = io.getCursor();
+				long cRem      = Math.min(remaining, cursor.getSize() - cursorOff);
+				if(cRem == 0){
+					if(io.remaining() == 0) break;
+					io.skipExact(cursor.getCapacity() - cursor.getSize());
+					continue;
+				}
+				io.skipExact(cRem);
+				remaining -= cRem;
+				var start = cursor.dataStart() + cursorOff;
+				ranges.add(new Range(start, start + cRem));
+			}
+		}catch(IOException e){
+			throw UtilL.uncheckedThrow(e);
+		}
+		return Iters.from(ranges);
+	}
+}
