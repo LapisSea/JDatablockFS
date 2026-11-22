@@ -18,6 +18,7 @@ public class ObjectGraphWindowTest{
 	@Test
 	public void closedAndCollapsedWindowsPauseProcessingAndRelaxation(){
 		var context = ImGui.createContext();
+		ImGui.setCurrentContext(context);
 		try{
 			var io = ImGui.getIO();
 			io.setIniFilename(null);

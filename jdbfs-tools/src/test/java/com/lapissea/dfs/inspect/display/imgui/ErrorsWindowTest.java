@@ -16,6 +16,8 @@ public class ErrorsWindowTest{
 	@Test
 	public void retainedTracesRenderInClosableWindow(){
 		var context = ImGui.createContext();
+		// Creating a context keeps the previous one current, which may be a closed display's
+		ImGui.setCurrentContext(context);
 		try{
 			var io = ImGui.getIO();
 			io.setIniFilename(null);

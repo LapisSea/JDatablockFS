@@ -13,7 +13,6 @@ import com.lapissea.dfs.inspect.display.primitives.Geometry;
 import com.lapissea.dfs.inspect.display.primitives.IndexBuilder;
 import com.lapissea.dfs.inspect.display.primitives.Path;
 import com.lapissea.dfs.inspect.display.primitives.VertexBuilder;
-import com.lapissea.dfs.inspect.display.vk.BackedVkBuffer;
 import com.lapissea.dfs.inspect.display.vk.DrawUtilsVK;
 import com.lapissea.dfs.inspect.display.vk.Flags;
 import com.lapissea.dfs.inspect.display.vk.VulkanCore;
@@ -27,25 +26,16 @@ import com.lapissea.dfs.inspect.display.vk.enums.VkImageViewType;
 import com.lapissea.dfs.inspect.display.vk.enums.VkMemoryPropertyFlag;
 import com.lapissea.dfs.inspect.display.vk.enums.VkSampleCountFlag;
 import com.lapissea.dfs.inspect.display.vk.wrap.Extent2D;
-import com.lapissea.dfs.inspect.display.vk.wrap.FrameBuffer;
 import com.lapissea.dfs.inspect.display.vk.wrap.RenderPass;
-import com.lapissea.dfs.inspect.display.vk.wrap.VkImage;
 import com.lapissea.dfs.io.impl.MemoryData;
 import com.lapissea.dfs.tools.DrawFont;
 import com.lapissea.dfs.tools.DrawUtils.Range;
 import com.lapissea.dfs.tools.DrawUtils.Rect;
 import com.lapissea.iterableplus.Iters;
 import org.joml.Vector2f;
-import org.joml.Vector4f;
-import org.lwjgl.system.MemoryStack;
-import org.lwjgl.vulkan.VK10;
-import org.lwjgl.vulkan.VkBufferImageCopy;
-import org.lwjgl.vulkan.VkCommandBuffer;
-import org.lwjgl.vulkan.VkImageMemoryBarrier;
 import org.testng.SkipException;
 import org.testng.annotations.Test;
 
-import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.IdentityHashMap;
@@ -69,10 +59,10 @@ import static org.testng.Assert.fail;
  * merging opportunities on the table.
  */
 public class MergeReferenceTest{
-	private static final int                       WIDTH  = 900, HEIGHT = 600;
+	private static final int WIDTH = 900, HEIGHT = 600;
 	private static final PrimitiveBuffer.FontRednerer FONT = new PrimitiveBuffer.FontRednerer(){
 		@Override
-		public boolean canDisplay(char c)                               { return true; }
+		public boolean canDisplay(char c){ return true; }
 		@Override
 		public DrawFont.Bounds getStringBounds(String text, float scale){ return new DrawFont.Bounds(text.length()*scale/2, scale); }
 	};
@@ -83,10 +73,10 @@ public class MergeReferenceTest{
 	 */
 	@Test
 	public void referenceSolveReport() throws Exception{
-		var grid  = new GridUtils.ByteGridSize(16, 4, new Extent2D(WIDTH, HEIGHT));
-		var frame = frame();
+		var        grid  = new GridUtils.ByteGridSize(16, 4, new Extent2D(WIDTH, HEIGHT));
+		var        frame = frame();
 		List<Prim> prims = capture(grid, frame);
-		Stats stats = new Stats();
+		Stats      stats = new Stats();
 		System.out.println("captured primitives: " + prims.size() + ", drawn boxes: " + stats.boxes);
 		long[] edges = buildEdges(prims, stats);
 		System.out.println("overlap edges: " + edges.length + ", rect pair tests: " + stats.rectTests);
@@ -113,11 +103,11 @@ public class MergeReferenceTest{
 	@Test
 	public void legalLayoutsMatchPixelPerfect() throws Exception{
 		if(!Boolean.getBoolean("bytegrid.gpu")) throw new SkipException("Requires a Vulkan device and desktop session");
-		var grid  = new GridUtils.ByteGridSize(16, 4, new Extent2D(WIDTH, HEIGHT));
-		var frame = frame();
+		var        grid  = new GridUtils.ByteGridSize(16, 4, new Extent2D(WIDTH, HEIGHT));
+		var        frame = frame();
 		List<Prim> prims = capture(grid, frame);
-		Stats stats = new Stats();
-		long[] edges = buildEdges(prims, stats);
+		Stats      stats = new Stats();
+		long[]     edges = buildEdges(prims, stats);
 		System.out.println("captured primitives: " + prims.size() + ", overlap edges: " + edges.length);
 		
 		Map<String, List<List<Prim>>> strategies = new LinkedHashMap<>();
@@ -177,11 +167,11 @@ public class MergeReferenceTest{
 	}
 	
 	static final class Capture implements PrimitiveBuffer{
-		final List<Prim>               prims;
-		final GridUtils.ByteGridSize   gridSize;
-		final List<Rect>               allBoxes = new ArrayList<>();
-		private final FontRednerer     font;
-		private       float            detail;
+		final         List<Prim>             prims;
+		final         GridUtils.ByteGridSize gridSize;
+		final         List<Rect>             allBoxes = new ArrayList<>();
+		private final FontRednerer           font;
+		private       float                  detail;
 		
 		Capture(List<Prim> prims, FontRednerer font, GridUtils.ByteGridSize gridSize){
 			this.prims = prims;
@@ -206,7 +196,7 @@ public class MergeReferenceTest{
 		}
 		@Override
 		public void renderMeshes(List<Geometry.IndexedMesh> mesh){
-			for(var m : mesh)add(TokenSet.Meshes.class, List.of(m.boundingBox()), m);
+			for(var m : mesh) add(TokenSet.Meshes.class, List.of(m.boundingBox()), m);
 		}
 		@Override
 		public void renderLines(List<? extends Path> paths){
@@ -217,21 +207,30 @@ public class MergeReferenceTest{
 		}
 		@Override
 		public void renderFont(List<MsdfFontRender.StringDraw> strings){
-			for(var s : strings)add(TokenSet.Strings.class, List.of(s.boundingBox(font)), s);
+			for(var s : strings){
+				prims.add(new Prim(
+					prims.size(),
+					TokenSet.Strings.class,
+					Math.max(detail, MsdfFontRender.minimumBytePixels(s, gridSize.byteSize())),
+					List.of(s.boundingBox(font)),
+					s
+				));
+				allBoxes.add(s.boundingBox(font));
+			}
 		}
 		@Override
 		public void renderBytes(long dataOffset, byte[] data, Iterable<ByteGridRender.DrawRange> ranges, Iterable<ByteGridRender.IOEvent> ioEvents){
 			List<ByteGridRender.DrawRange> rs = Iters.from(ranges).toList();
 			List<ByteGridRender.IOEvent>   io = Iters.from(ioEvents).toList();
 			if(rs.isEmpty()){
-				if(!io.isEmpty())add(TokenSet.ByteEvents.class, ioBoxes(io), new ByteToken(dataOffset, data, List.of(), io));
+				if(!io.isEmpty()) add(TokenSet.ByteEvents.class, ioBoxes(io), new ByteToken(dataOffset, data, List.of(), io));
 				return;
 			}
 			for(int i = 0; i<rs.size(); i++){
 				// io events are drawn after the ranges of the whole call, so they ride with the last
 				// range primitive to keep that relative order in any split layout.
-				boolean last = i == rs.size() - 1;
-				List<Rect>   boxes  = new ArrayList<>(quads(rs.get(i)));
+				boolean                          last   = i == rs.size() - 1;
+				List<Rect>                       boxes  = new ArrayList<>(quads(rs.get(i)));
 				Iterable<ByteGridRender.IOEvent> events = List.of();
 				if(last && !io.isEmpty()){
 					boxes.addAll(ioBoxes(io));
@@ -267,17 +266,17 @@ public class MergeReferenceTest{
 	
 	static List<Prim> capture(GridUtils.ByteGridSize grid, SessionSetView.FrameData frame) throws Exception{
 		List<Prim> prims = new ArrayList<>();
-		var scene = new GridScene(new Capture(prims, FONT, grid), frame, grid);
+		var        scene = new GridScene(new Capture(prims, FONT, grid), frame, grid);
 		scene.build();
 		return prims;
 	}
 	
 	private static List<Rect> quadRects(Geometry.IndexedMesh mesh){
 		List<Rect> res = new ArrayList<>();
-		for(int i = 0; i<mesh.verts().size(); i+=4){
+		for(int i = 0; i<mesh.verts().size(); i += 4){
 			var min = new Vector2f(mesh.verts().getPos(i));
 			var max = new Vector2f(min);
-			for(int v = i+1; v<i+4; v++){
+			for(int v = i + 1; v<i + 4; v++){
 				min.min(new Vector2f(mesh.verts().getPos(v)));
 				max.max(new Vector2f(mesh.verts().getPos(v)));
 			}
@@ -286,15 +285,17 @@ public class MergeReferenceTest{
 		return res;
 	}
 	
-	/** Same conservative strip boxes as MergingPrimitiveBuffer.lineAreaBoxes. */
+	/**
+	 * Same conservative strip boxes as MergingPrimitiveBuffer.lineAreaBoxes.
+	 */
 	private static List<Rect> stripBoxes(Path.PointsLine line){
-		List<Rect> res = new ArrayList<>();
-		var      pts   = line.points();
-		int      segments = line.cyclic()? pts.size() : pts.size() - 1;
-		float    pad   = line.width();
+		List<Rect> res      = new ArrayList<>();
+		var        pts      = line.points();
+		int        segments = line.cyclic()? pts.size() : pts.size() - 1;
+		float      pad      = line.width();
 		for(int i = 0; i<segments; i++){
 			var a = pts.get(i);
-			var b = pts.get((i+1)%pts.size());
+			var b = pts.get((i + 1)%pts.size());
 			res.add(Rect.ofFromTo(
 				new Vector2f(Math.min(a.x, b.x) - pad, Math.min(a.y, b.y) - pad),
 				new Vector2f(Math.max(a.x, b.x) + pad, Math.max(a.y, b.y) + pad)
@@ -320,34 +321,34 @@ public class MergeReferenceTest{
 		List<Integer> rectPrim = new ArrayList<>();
 		for(var p : prims)
 			for(Rect r : p.boxes()){
-				if(r.xTo() <= r.x() || r.yTo() <= r.y()) continue;
+				if(r.xTo()<=r.x() || r.yTo()<=r.y()) continue;
 				rectList.add(new float[]{r.x(), r.y(), r.xTo(), r.yTo()});
 				rectPrim.add(p.dispatch());
 				stats.boxes++;
 			}
-		int n = rectList.size();
+		int       n     = rectList.size();
 		Integer[] order = new Integer[n];
-		for(int i = 0; i<n; i++)order[i] = i;
+		for(int i = 0; i<n; i++) order[i] = i;
 		float[] xs = new float[n];
-		for(int i = 0; i<n; i++)xs[i] = rectList.get(i)[0];
+		for(int i = 0; i<n; i++) xs[i] = rectList.get(i)[0];
 		java.util.Arrays.sort(order, Comparator.comparingInt(i -> (int)(xs[i]*64)));// quantized sort key is good enough for windowing
 		var edges = new LinkedHashSet<Long>();
 		for(int ii = 0; ii<n; ii++){
-			int    i  = order[ii];
+			int     i = order[ii];
 			float[] a = rectList.get(i);
-			for(int jj = ii+1; jj<n; jj++){
-				int    j  = order[jj];
+			for(int jj = ii + 1; jj<n; jj++){
+				int     j = order[jj];
 				float[] b = rectList.get(j);
-				if(b[0] >= a[2]) break;
-				if(b[3] <= a[1] || b[1] >= a[3]) continue;
+				if(b[0]>=a[2]) break;
+				if(b[3]<=a[1] || b[1]>=a[3]) continue;
 				stats.rectTests++;
 				int pa = rectPrim.get(i), pb = rectPrim.get(j);
-				if(pa != pb)edges.add(((long)Math.min(pa, pb) << 32) | Math.max(pa, pb));
+				if(pa != pb) edges.add(((long)Math.min(pa, pb)<<32)|Math.max(pa, pb));
 			}
 		}
 		long[] res = new long[edges.size()];
 		int    k   = 0;
-		for(long e : edges)res[k++] = e;
+		for(long e : edges) res[k++] = e;
 		return res;
 	}
 	
@@ -367,10 +368,10 @@ public class MergeReferenceTest{
 	 * every dispatch order constraint. Returns empty list iff the layout is legal.
 	 */
 	static List<String> verify(List<Prim> prims, List<List<Prim>> runs, long[] edges){
-		var          violations = new ArrayList<String>();
-		int          n          = prims.size();
-		var          pos        = new IdentityHashMap<Prim, Integer>();
-		int          seen       = 0;
+		var violations = new ArrayList<String>();
+		int n          = prims.size();
+		var pos        = new IdentityHashMap<Prim, Integer>();
+		int seen       = 0;
 		for(int r = 0; r<runs.size(); r++){
 			var run = runs.get(r);
 			if(run.isEmpty()){
@@ -387,9 +388,9 @@ public class MergeReferenceTest{
 		}
 		if(seen != n) violations.add("placed " + seen + " of " + n + " primitives");
 		for(long edge : edges){
-			int a = (int)(edge >> 32), b = (int)edge;
+			int a  = (int)(edge>>32), b = (int)edge;
 			int pa = pos.getOrDefault(prims.get(a), Integer.MIN_VALUE), pb = pos.getOrDefault(prims.get(b), Integer.MIN_VALUE);
-			if(pa >= pb)
+			if(pa>=pb)
 				violations.add("dispatch " + a + " (" + prims.get(a).clazz() + ") must draw before " + b + " (" + prims.get(b).clazz()
 				               + ") but positions " + pa + " >= " + pb);
 		}
@@ -400,7 +401,9 @@ public class MergeReferenceTest{
 	 * ============================ strategies ============================
 	 */
 	
-	/** Layout of the unmerged buffer: dispatch order, only consecutive same class primitives share a set. */
+	/**
+	 * Layout of the unmerged buffer: dispatch order, only consecutive same class primitives share a set.
+	 */
 	static List<List<Prim>> dispatchRuns(List<Prim> prims){
 		var runs = new ArrayList<List<Prim>>();
 		for(var p : prims){
@@ -417,7 +420,7 @@ public class MergeReferenceTest{
 	 */
 	static List<List<Prim>> classGrouped(List<Prim> prims){
 		var byClass = new LinkedHashMap<String, List<Prim>>();
-		for(var p : prims)byClass.computeIfAbsent(p.clazz(), ignored -> new ArrayList<>()).add(p);
+		for(var p : prims) byClass.computeIfAbsent(p.clazz(), ignored -> new ArrayList<>()).add(p);
 		return new ArrayList<>(byClass.values());
 	}
 	
@@ -427,18 +430,18 @@ public class MergeReferenceTest{
 	 * available, or with bulk mode the class holding the most available primitives.
 	 */
 	static List<List<Prim>> topoSticky(List<Prim> prims, long[] edges, boolean bulkMode){
-		int n = prims.size();
+		int                 n    = prims.size();
 		List<List<Integer>> succ = new ArrayList<>();
-		for(int i = 0; i<n; i++)succ.add(new ArrayList<>());
+		for(int i = 0; i<n; i++) succ.add(new ArrayList<>());
 		var predCount = new int[n];
 		for(long edge : edges){
-			int a = (int)(edge >> 32), b = (int)edge;
+			int a = (int)(edge>>32), b = (int)edge;
 			succ.get(a).add(b);
 			predCount[b]++;
 		}
-		var rem = predCount.clone();
-		var placed  = new boolean[n];
-		var order   = new ArrayList<Prim>(n);
+		var    rem       = predCount.clone();
+		var    placed    = new boolean[n];
+		var    order     = new ArrayList<Prim>(n);
 		String lastClass = null;
 		for(int left = n; left>0; ){
 			int pick = -1;
@@ -447,8 +450,8 @@ public class MergeReferenceTest{
 			if(pick<0){
 				if(bulkMode){
 					int bestCount = 0, bestPrim = -1, bestDispatch = Integer.MAX_VALUE;
-					var counts = new LinkedHashMap<String, int[]>();
-					var first  = new LinkedHashMap<String, Integer>();
+					var counts    = new LinkedHashMap<String, int[]>();
+					var first     = new LinkedHashMap<String, Integer>();
 					for(int i = 0; i<n; i++)
 						if(!placed[i] && rem[i] == 0){
 							String c = prims.get(i).clazz();
@@ -456,7 +459,7 @@ public class MergeReferenceTest{
 							first.putIfAbsent(c, i);
 						}
 					for(var e : counts.entrySet())
-						if(e.getValue()[0] > bestCount || (e.getValue()[0] == bestCount && first.get(e.getKey())<bestDispatch)){
+						if(e.getValue()[0]>bestCount || (e.getValue()[0] == bestCount && first.get(e.getKey())<bestDispatch)){
 							bestCount = e.getValue()[0];
 							bestPrim = first.get(e.getKey());
 							bestDispatch = first.get(e.getKey());
@@ -471,7 +474,7 @@ public class MergeReferenceTest{
 			if(pick<0) throw new IllegalStateException("DAG deadlock, this can not happen: lowest dispatch is always available");
 			placed[pick] = true;
 			left--;
-			for(int s : succ.get(pick))rem[s]--;
+			for(int s : succ.get(pick)) rem[s]--;
 			order.add(prims.get(pick));
 			lastClass = prims.get(pick).clazz();
 		}
@@ -518,7 +521,7 @@ public class MergeReferenceTest{
 	
 	private static SessionSetView.FrameData frame() throws Exception{
 		var cluster = Cluster.emptyMem();
-		for(int i = 0; i<5; i++)cluster.roots().builder("values" + i).withGenerator(GridElementsTest.Values::new).request();
+		for(int i = 0; i<5; i++) cluster.roots().builder("values" + i).withGenerator(GridElementsTest.Values::new).request();
 		// GridScene opens its own providers over the frame contents, so hand it an unclaimed view
 		// instead of the cluster's source (which is owned by the cluster and would be rejected).
 		return new SessionSetView.FrameData(MemoryData.viewOf(cluster.getSource().readAll()), IPC.RangeSet.EMPTY, "");

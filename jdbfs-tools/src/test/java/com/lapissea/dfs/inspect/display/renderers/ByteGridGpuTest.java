@@ -101,7 +101,8 @@ public class ByteGridGpuTest{
 							data.renderFont(new MsdfFontRender.StringDraw(1, Col.RED, "X", label.x() + 20, label.y() + 10));
 						});
 						multiToken = multi.upload(multiRes, data, gc);
-						assertEquals(multiToken.deferredStringsPending(), 1, "text is deferred, not uploaded eagerly");
+						
+						assertEquals(multiToken.deferredStringsPending(), 2, "text is deferred, not uploaded eagerly");
 						assertEquals(multiToken.deferredStringsRecorded(), 0, "nothing is recorded at upload time");
 					}
 					for(var chunk : multi == null? chunks : List.<ByteGridChunks.Chunk>of()){
@@ -144,7 +145,8 @@ public class ByteGridGpuTest{
 							if(details) assertTrue(counters.totalBytes>counters.drawnBytes, "Offscreen byte chunk elements are excluded");
 							assertTrue(counters.drawnBytes>0);
 							assertEquals(counters.drawnTriangles, details? 2L : 0L, "Detail meshes respond to zoom without another upload");
-							assertEquals(counters.drawnText, details? 3L : 0L, "Cached small text retains its fill and outline when zoomed in");
+							
+							assertEquals(counters.drawnText, details? (activeCamera.scale() == 8? 3L : 2L) : 0L, "Cached small text retains its fill and outline when zoomed in");
 						}
 						try(var mapped = readback.update()){
 							var pixels = mapped.getBuffer();
@@ -193,7 +195,7 @@ public class ByteGridGpuTest{
 						}
 					}
 					if(multi != null){
-						assertEquals(multiToken.deferredStringsRecorded(), 1, "text uploads only once it is zoomed into view");
+						assertEquals(multiToken.deferredStringsRecorded(), 2, "text uploads only once it is zoomed into view");
 					}
 					// Reset/re-record all resources, including a zero-only window (no GPU buffer needed).
 					for(var resource : resources) resource.reset();

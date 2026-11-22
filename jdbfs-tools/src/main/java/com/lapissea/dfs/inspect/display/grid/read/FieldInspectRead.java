@@ -68,7 +68,7 @@ public abstract class FieldInspectRead{
 			if(ctx.field instanceof IOFieldInlineObject obj){
 				return obj.getInstancePipe();
 			}
-			return StructPipe.of(ctx.parentPipe.getClass(), fieldValue.getThisStruct());
+			return StructPipe.of(ctx.parentPipe, fieldValue.getThisStruct());
 		}
 	}
 	
