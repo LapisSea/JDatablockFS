@@ -27,7 +27,11 @@ import com.lapissea.util.TextUtil;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 public final class FieldReader{
 	
@@ -181,7 +185,7 @@ public final class FieldReader{
 				}
 			}
 			
-			return new ResSet<>(inst, pos.withSize(lastPos - start), List.copyOf(fields), ioPool, List.copyOf(failures));
+			return new ResSet<>(inst, pos.withSize(lastPos - start), drawAtStorage(fields), ioPool, List.copyOf(failures));
 		}
 	}
 	
@@ -220,8 +224,72 @@ public final class FieldReader{
 				}
 			}
 			
-			return new ResSet<>(inst, new DataPos(pos, 0).withSize(lastPos - start), List.copyOf(fields), ioPool, List.copyOf(failures));
+			return new ResSet<>(inst, new DataPos(pos, 0).withSize(lastPos - start), drawAtStorage(fields), ioPool, List.copyOf(failures));
 		}
+	}
+	
+	/// Uses [IOField#getStorageProxy()] to draw real value over its storage proxy
+	@SuppressWarnings("unchecked")
+	private static <T extends IOInstance<T>> List<Res<T, ?>> drawAtStorage(List<Res<T, ?>> fields){
+		Map<IOField<T, ?>, Res<T, ?>> owners = new IdentityHashMap<>();
+		
+		for(var res : fields){
+			var storage = storageOf(res.field());
+			if(storage == null) continue;
+			owners.merge(storage, res, (a, b) -> isProxyOf(a.field(), b.field())? b : a);
+		}
+		if(owners.isEmpty()) return List.copyOf(fields);
+		
+		Set<IOField<T, ?>> stored = Collections.newSetFromMap(new IdentityHashMap<>());
+		for(var res : fields){
+			stored.add(res.field());
+			if(res.value() instanceof BitMergerInspectRead.Value<?> bits){
+				for(var bit : ((BitMergerInspectRead.Value<T>)bits).values()) stored.add(bit.f());
+			}
+		}
+		
+		List<Res<T, ?>> result = new ArrayList<>(fields.size());
+		for(var res : fields){
+			var storage = storageOf(res.field());
+			if(storage != null && stored.contains(storage)) continue;
+			
+			if(res.value() instanceof BitMergerInspectRead.Value<?> bits){
+				var vals = (BitMergerInspectRead.Value<T>)bits;
+				result.add(withValue(res, new BitMergerInspectRead.Value<>(Iters.from(vals.values()).map(bit -> {
+					var owner = owners.get(bit.f());
+					return owner == null? bit : new BitMergerInspectRead.BitVal<>(owner.field(), owner.value(), bit.offset(), bit.size());
+				}).toList())));
+				
+				continue;
+			}
+			
+			var owner = owners.get(res.field());
+			result.add(owner == null? res : atStorage(owner, res));
+		}
+		return List.copyOf(result);
+	}
+	
+	private static <T extends IOInstance<T>> IOField<T, ?> storageOf(IOField<T, ?> field){
+		var proxy = field.getStorageProxy();
+		if(proxy == null) return null;
+		while(proxy.getStorageProxy() != null) proxy = proxy.getStorageProxy();
+		return proxy;
+	}
+	
+	private static boolean isProxyOf(IOField<?, ?> proxy, IOField<?, ?> owner){
+		for(var f = owner.getStorageProxy(); f != null; f = f.getStorageProxy()){
+			if(f == proxy) return true;
+		}
+		return false;
+	}
+	
+	private static <T extends IOInstance<T>, V> Res<T, V> atStorage(Res<T, V> owner, Res<T, ?> storage){
+		return new Res<>(owner.field(), owner.value(), storage.pos(), storage.reference(), storage.inner(), storage.elements());
+	}
+	
+	@SuppressWarnings("unchecked")
+	private static <T extends IOInstance<T>, V> Res<T, V> withValue(Res<T, V> res, Object value){
+		return new Res<>(res.field(), (V)value, res.pos(), res.reference(), res.inner(), res.elements());
 	}
 	
 	private static <T extends IOInstance<T>, V> Res<T, V> referenceOrigin(Res<T, V> res, List<Res<T, ?>> previous){

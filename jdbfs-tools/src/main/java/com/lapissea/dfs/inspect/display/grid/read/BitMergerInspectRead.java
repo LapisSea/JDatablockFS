@@ -4,6 +4,7 @@ import com.lapissea.dfs.inspect.display.grid.FieldReader;
 import com.lapissea.dfs.type.IOInstance;
 import com.lapissea.dfs.type.VarPool;
 import com.lapissea.dfs.type.WordSpace;
+import com.lapissea.dfs.type.field.IOField;
 import com.lapissea.dfs.type.field.fields.BitField;
 import com.lapissea.dfs.type.field.fields.reflection.BitFieldMerger;
 
@@ -13,7 +14,8 @@ import java.util.List;
 
 public class BitMergerInspectRead extends FieldInspectRead{
 	
-	public record BitVal<T extends IOInstance<T>>(BitField<T, ?> f, Object val, int offset, int size){ }
+	/// @param f the bit field, or the field that uses it as its storage proxy
+	public record BitVal<T extends IOInstance<T>>(IOField<T, ?> f, Object val, int offset, int size){ }
 	
 	public record Value<T extends IOInstance<T>>(List<BitVal<T>> values){ }
 	
