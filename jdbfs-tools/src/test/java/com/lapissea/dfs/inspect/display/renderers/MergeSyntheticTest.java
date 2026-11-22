@@ -8,20 +8,9 @@ import com.lapissea.dfs.inspect.display.primitives.Geometry;
 import com.lapissea.dfs.inspect.display.primitives.IndexBuilder;
 import com.lapissea.dfs.inspect.display.primitives.VertexBuilder;
 import com.lapissea.dfs.inspect.display.vk.DrawUtilsVK;
-import com.lapissea.dfs.inspect.display.vk.Flags;
 import com.lapissea.dfs.inspect.display.vk.VulkanCore;
 import com.lapissea.dfs.inspect.display.vk.enums.VKPresentMode;
-import com.lapissea.dfs.inspect.display.vk.enums.VkBufferUsageFlag;
-import com.lapissea.dfs.inspect.display.vk.enums.VkFormat;
-import com.lapissea.dfs.inspect.display.vk.enums.VkImageAspectFlag;
-import com.lapissea.dfs.inspect.display.vk.enums.VkImageLayout;
-import com.lapissea.dfs.inspect.display.vk.enums.VkImageUsageFlag;
-import com.lapissea.dfs.inspect.display.vk.enums.VkImageViewType;
-import com.lapissea.dfs.inspect.display.vk.enums.VkMemoryPropertyFlag;
-import com.lapissea.dfs.inspect.display.vk.enums.VkSampleCountFlag;
 import com.lapissea.dfs.inspect.display.vk.wrap.Extent2D;
-import com.lapissea.dfs.inspect.display.vk.wrap.RenderPass;
-import com.lapissea.dfs.tools.DrawFont;
 import com.lapissea.iterableplus.Iters;
 import org.testng.SkipException;
 import org.testng.annotations.Test;
@@ -44,12 +33,7 @@ import static org.testng.Assert.assertNull;
 public class MergeSyntheticTest{
 	private static final int                        WIDTH  = 900, HEIGHT = 600;
 	private static final GridUtils.ByteGridSize     GRID   = new GridUtils.ByteGridSize(16, 4, new Extent2D(WIDTH, HEIGHT));
-	private static final PrimitiveBuffer.FontRednerer FONT = new PrimitiveBuffer.FontRednerer(){
-		@Override
-		public boolean canDisplay(char c)                               { return true; }
-		@Override
-		public DrawFont.Bounds getStringBounds(String text, float scale){ return new DrawFont.Bounds(text.length()*scale/2, scale); }
-	};
+	private static final PrimitiveBuffer.FontRednerer FONT = TestFonts.HALF_WIDTH;
 	
 	/**
 	 * Three regions far apart, each drawing a quad with a letter on top of it. Within a region the
@@ -118,26 +102,17 @@ public class MergeSyntheticTest{
 		try(var core = new VulkanCore("Merge synthetic", VKPresentMode.IMMEDIATE);
 		    var multi = new MultiRendererBuffer(core);
 		    var gc = new DeviceGC.BatchGC();
-		    var image = core.device.createImage(WIDTH, HEIGHT, VkFormat.R8G8B8A8_UNORM,
-		                                        Flags.of(VkImageUsageFlag.COLOR_ATTACHMENT, VkImageUsageFlag.TRANSFER_SRC),
-		                                        VkSampleCountFlag.N1, 1);
-		    var memory = image.allocateAndBindRequiredMemory(core.physicalDevice, VkMemoryPropertyFlag.DEVICE_LOCAL);
-		    var view = image.createImageView(VkImageViewType.TYPE_2D, image.format, VkImageAspectFlag.COLOR);
-		    var readback = core.device.allocateHostBuffer((long)WIDTH*HEIGHT*4, VkBufferUsageFlag.TRANSFER_DST)){
-			var size       = new Extent2D(WIDTH, HEIGHT);
-			var renderPass = core.getRenderPass(image.format, VkSampleCountFlag.N1, VkImageLayout.TRANSFER_SRC_OPTIMAL, true);
-			try(var framebuffer = renderPass.createFrameBuffer(Map.of(RenderPass.AttachmentSlot.RESULT_IMAGE, view), size)){
-				for(var layout : layouts.entrySet()){
-					var mergedToken = multi.upload(new MultiRendererBuffer.RenderResource(), build(layout.getValue(), true), gc);
-					var plainToken  = multi.upload(new MultiRendererBuffer.RenderResource(), build(layout.getValue(), false), gc);
-					for(var camera : new GridCamera.View[]{GridCamera.View.IDENTITY, new GridCamera.View(4, -300, -150)}){
-						var merged = GpuRenderHarness.render(core, multi, GRID, mergedToken, camera, renderPass, framebuffer, size, image, readback, gc);
-						var plain  = GpuRenderHarness.render(core, multi, GRID, plainToken, camera, renderPass, framebuffer, size, image, readback, gc);
-						var diff   = GpuRenderHarness.diff(merged, plain);
-						assertNull(diff, layout.getKey() + " at camera " + camera + ": " + (diff == null? "" :
-							"pixels differ, first at (" + diff.firstPixelIndex()%WIDTH + ", " + diff.firstPixelIndex()/WIDTH + ")" +
-							" merged=" + diff.firstPixelA() + " plain=" + diff.firstPixelB()));
-					}
+		    var target = new GpuRenderHarness.Target(core, WIDTH, HEIGHT)){
+			for(var layout : layouts.entrySet()){
+				var mergedToken = multi.upload(new MultiRendererBuffer.RenderResource(), build(layout.getValue(), true), gc);
+				var plainToken  = multi.upload(new MultiRendererBuffer.RenderResource(), build(layout.getValue(), false), gc);
+				for(var camera : new GridCamera.View[]{GridCamera.View.IDENTITY, new GridCamera.View(4, -300, -150)}){
+					var merged = target.render(core, multi, GRID, mergedToken, camera, gc);
+					var plain  = target.render(core, multi, GRID, plainToken, camera, gc);
+					var diff   = GpuRenderHarness.diff(merged, plain);
+					assertNull(diff, layout.getKey() + " at camera " + camera + ": " + (diff == null? "" :
+						"pixels differ, first at (" + diff.firstPixelIndex()%WIDTH + ", " + diff.firstPixelIndex()/WIDTH + ")" +
+						" merged=" + diff.firstPixelA() + " plain=" + diff.firstPixelB()));
 				}
 			}
 		}

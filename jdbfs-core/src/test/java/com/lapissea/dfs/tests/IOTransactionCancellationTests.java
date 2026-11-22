@@ -28,29 +28,14 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 public class IOTransactionCancellationTests{
 	private static MemoryData initial(){ return MemoryData.of(new byte[]{1, 2, 3, 4}); }
 	
-	@Test
-	public void commitPublishesOnlyAtRootClose() throws IOException{
-		var raw    = new byte[]{1, 2, 3, 4};
-		var writes = new AtomicInteger();
-		var data   = MemoryData.builder().withRaw(raw).withOnWrite((source, offsets) -> writes.incrementAndGet()).build();
-		try(var root = data.startTransaction()){
-			data.write(0, false, new byte[]{9});
-			try(var child = data.startTransaction()){
-				data.write(1, false, new byte[]{8});
-				child.commit();
-			}
-			assertThat(data.readAll()).containsExactly(9, 8, 3, 4);
-			assertThat(writes).hasValue(0);
-			root.commit();
-			assertThat(writes).hasValue(0);
-		}
-		assertThat(writes).hasValue(1);
-		assertThat(data.readAll()).containsExactly(9, 8, 3, 4);
+	private static MemoryData initial(AtomicInteger writes){
+		return MemoryData.builder().withRaw(new byte[]{1, 2, 3, 4}).withOnWrite((source, offsets) -> writes.incrementAndGet()).build();
 	}
 	
 	@Test
 	public void missingCommitAndExceptionDiscardAllChanges() throws IOException{
-		var data = initial();
+		var writes = new AtomicInteger();
+		var data   = initial(writes);
 		try(var root = data.startTransaction()){
 			data.write(0, false, new byte[]{9});
 			try(var child = data.startTransaction()){
@@ -64,11 +49,13 @@ public class IOTransactionCancellationTests{
 			throw new IOException("allocation failed");
 		})).isInstanceOf(IOException.class).hasMessage("allocation failed");
 		assertThat(data.readAll()).containsExactly(1, 2, 3, 4);
+		assertThat(writes).hasValue(0);
 	}
 	
 	@Test
 	public void unsuccessfulChildRejectsEveryWritePathAndRootCommit() throws IOException{
-		var data = initial();
+		var writes = new AtomicInteger();
+		var data   = initial(writes);
 		try(var root = data.startTransaction(); var io = data.io()){
 			io.write(9);
 			try(var child = data.startTransaction()){
@@ -85,8 +72,10 @@ public class IOTransactionCancellationTests{
 			assertThatThrownBy(root::commit).hasMessage("Transaction is rollback only");
 		}
 		assertThat(data.readAll()).containsExactly(1, 2, 3, 4);
+		assertThat(writes).hasValue(0);
 		data.openIOTransaction(() -> data.write(0, false, new byte[]{6}));
 		assertThat(data.readAll()).containsExactly(6, 2, 3, 4);
+		assertThat(writes).hasValue(1);
 	}
 	
 	@Test(timeOut = 15_000)

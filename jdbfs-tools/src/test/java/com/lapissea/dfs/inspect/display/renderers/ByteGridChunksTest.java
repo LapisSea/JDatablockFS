@@ -7,7 +7,6 @@ import com.lapissea.dfs.inspect.display.grid.GridScene;
 import com.lapissea.dfs.inspect.display.grid.GridUtils;
 import com.lapissea.dfs.inspect.display.vk.enums.VkShaderStageFlag;
 import com.lapissea.dfs.inspect.display.vk.wrap.Extent2D;
-import com.lapissea.dfs.tools.DrawFont;
 import com.lapissea.iterableplus.Match;
 import org.lwjgl.vulkan.VK12;
 import org.testng.annotations.Test;
@@ -124,12 +123,7 @@ public class ByteGridChunksTest{
 	@Test
 	public void buildLargeDatabaseScene() throws Exception{
 		var frame = ByteGridStress.createFrame(4);
-		var font = new PrimitiveBuffer.FontRednerer(){
-			@Override
-			public boolean canDisplay(char c)                               { return false; }
-			@Override
-			public DrawFont.Bounds getStringBounds(String text, float scale){ return new DrawFont.Bounds(text.length()*scale/2, scale); }
-		};
+		var font = TestFonts.halfWidth(false);
 		var buffer = new MultiRendererBuffer.TokenBuilder(font);
 		var grid   = GridUtils.ByteGridSize.compute(new Extent2D(1280, 720), frame.contents().getIOSize(), Match.empty());
 		new GridScene(buffer, frame, grid).build();

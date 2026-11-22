@@ -20,6 +20,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 import static com.lapissea.jorth.TestUtils.autoName;
+import static com.lapissea.jorth.TestUtils.collectOpcodes;
+import static com.lapissea.jorth.TestUtils.generateBytes;
 import static com.lapissea.jorth.TestUtils.generateAndLoadInstanceSimple;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -38,56 +40,6 @@ public class JorthCoverageStoreArithTests{
 	public static int mutableCounter;
 	
 	// ------------------------------------------------------------------ helpers
-	
-	/**
-	 * Builds the class file without loading it, so emitted opcodes can be inspected.
-	 */
-	private static byte[] generateBytes(UnsafeConsumer<ClassDefinition, MalformedJorth> generator) throws MalformedJorth{
-		var cd = new ClassDefinition(null);
-		cd.name(ClassName.dotted(autoName()));
-		generator.accept(cd);
-		return cd.getClassFile();
-	}
-	
-	/**
-	 * Collects the opcodes of one method of a generated class file (ASM ClassReader).
-	 */
-	private static List<Integer> collectOpcodes(byte[] bytes, String methodName){
-		var ops = new ArrayList<Integer>();
-		new ClassReader(bytes).accept(new ClassVisitor(Opcodes.ASM9){
-			@Override
-			public MethodVisitor visitMethod(int access, String name, String descriptor, String signature, String[] exceptions){
-				if(!name.equals(methodName)) return null;
-				return new MethodVisitor(Opcodes.ASM9){
-					@Override
-					public void visitInsn(int opcode){
-						ops.add(opcode);
-					}
-					@Override
-					public void visitIntInsn(int opcode, int operand){
-						ops.add(opcode);
-					}
-					@Override
-					public void visitTypeInsn(int opcode, String type){
-						ops.add(opcode);
-					}
-					@Override
-					public void visitVarInsn(int opcode, int var){
-						ops.add(opcode);
-					}
-					@Override
-					public void visitFieldInsn(int opcode, String owner, String name, String descriptor){
-						ops.add(opcode);
-					}
-					@Override
-					public void visitMethodInsn(int opcode, String owner, String name, String descriptor, boolean isInterface){
-						ops.add(opcode);
-					}
-				};
-			}
-		}, ClassReader.SKIP_FRAMES);
-		return ops;
-	}
 	
 	/**
 	 * Collects the access flags of one method of a generated class file (ASM ClassReader).

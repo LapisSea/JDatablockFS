@@ -5,9 +5,10 @@ import com.lapissea.dfs.core.DataProvider;
 import com.lapissea.dfs.io.content.ContentInputStream;
 import com.lapissea.dfs.io.content.ContentOutputBuilder;
 import com.lapissea.dfs.io.impl.MemoryData;
-import com.lapissea.dfs.type.IOInstance;
+import com.lapissea.dfs.run.SealedFixtures.Element;
+import com.lapissea.dfs.run.SealedFixtures.First;
+import com.lapissea.dfs.run.SealedFixtures.Second;
 import com.lapissea.dfs.type.IOTypeDB;
-import com.lapissea.dfs.type.field.annotations.IOValue;
 import com.lapissea.dfs.type.field.fields.CollectionAdapter;
 import org.testng.annotations.Test;
 
@@ -21,22 +22,6 @@ import static org.assertj.core.api.Assertions.assertThat;
  * Checks the production sealed-element size estimate against serialization and round-trip reads.
  */
 public class SealedCollectionEncodingTests{
-	
-	public abstract static sealed class Element extends IOInstance.Managed<Element> permits First, Second{ }
-	
-	public static final class First extends Element{
-		@IOValue
-		public int value;
-		public First()         { }
-		public First(int value){ this.value = value; }
-	}
-	
-	public static final class Second extends Element{
-		@IOValue
-		public long value;
-		public Second()          { }
-		public Second(long value){ this.value = value; }
-	}
 	
 	@org.testng.annotations.DataProvider
 	public Object[][] sealedIds(){

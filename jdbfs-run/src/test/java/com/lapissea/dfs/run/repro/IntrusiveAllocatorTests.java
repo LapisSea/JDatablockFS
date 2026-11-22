@@ -85,35 +85,61 @@ public class IntrusiveAllocatorTests{
 		assertFreeChain(reopened);
 	}
 	
+	enum WideEntry{APPROVED_SUBMIT, ALLOC_BEFORE}
+	
 	@DataProvider
 	public Object[][] widePointerRemainders(){
-		Object[][] values = new Object[10][];
-		for(int remainder = 0; remainder<values.length; remainder++) values[remainder] = new Object[]{remainder};
-		return values;
+		var values = new ArrayList<Object[]>();
+		for(var entry : WideEntry.values()){
+			for(int remainder = 0; remainder<10; remainder++) values.add(new Object[]{entry, remainder});
+		}
+		return values.toArray(Object[][]::new);
 	}
 	
 	@Test(dataProvider = "widePointerRemainders")
-	public void maximumWidthPointerPreservesOrAbsorbsEveryTinyRemainder(int remainder) throws Exception{
+	public void maximumWidthPointerPreservesOrAbsorbsEveryTinyRemainder(WideEntry entry, int remainder) throws Exception{
 		var cluster = Cluster.emptyMem();
+		var manager = cluster.getMemoryManager();
 		var hole    = AllocateTicket.bytes(14 + remainder).submit(cluster);
 		var guard   = AllocateTicket.bytes(32).submit(cluster);
 		assertThat(hole.totalSize()).isEqualTo(17 + remainder);
-		cluster.getMemoryManager().free(hole);
-		var allocated = AllocateTicket.bytes(6).withExplicitNextSize(Optional.of(NumberSize.LONG))
-		                              .withApproval(candidate -> candidate.getPtr().getValue()<guard.getPtr().getValue())
-		                              .submit(cluster);
+		manager.free(hole);
+		var ticket = AllocateTicket.bytes(6).withExplicitNextSize(Optional.of(NumberSize.LONG));
+		
+		var allocated = switch(entry){
+			case APPROVED_SUBMIT -> ticket.withApproval(candidate -> candidate.getPtr().getValue()<guard.getPtr().getValue()).submit(cluster);
+			case ALLOC_BEFORE -> {
+				byte[] beforeProbe = cluster.getSource().readAll();
+				assertThat(manager.canAllocBefore(ticket, guard.getPtr())).isTrue();
+				assertThat(cluster.getSource().readAll()).isEqualTo(beforeProbe);
+				yield manager.allocBefore(ticket, guard.getPtr());
+			}
+		};
+		
 		assertThat(allocated).isNotNull();
 		assertThat(allocated.getNextSize()).isEqualTo(NumberSize.LONG);
-		assertThat(allocated.dataEnd()).isEqualTo(guard.getPtr().getValue());
 		if(remainder<9){
 			assertThat(allocated.getPtr()).isEqualTo(hole.getPtr());
+			assertThat(allocated.dataEnd()).isEqualTo(guard.getPtr().getValue());
 			assertThat(allocated.totalSize()).isEqualTo(17 + remainder);
-			assertThat(cluster.getMemoryManager().getFreeChunks().isEmpty()).isTrue();
+			assertThat(manager.getFreeChunks().isEmpty()).isTrue();
 		}else{
 			assertThat(allocated.totalSize()).isEqualTo(17);
-			assertThat(FreeChunk.read(cluster, hole.getPtr()).totalSize()).isEqualTo(9);
+			// Submit takes the back of the hole, allocBefore splits off its front
+			var free = switch(entry){
+				case APPROVED_SUBMIT -> {
+					assertThat(allocated.dataEnd()).isEqualTo(guard.getPtr().getValue());
+					yield hole.getPtr();
+				}
+				case ALLOC_BEFORE -> {
+					assertThat(allocated.getPtr()).isEqualTo(hole.getPtr());
+					yield ChunkPointer.of(allocated.dataEnd());
+				}
+			};
+			assertThat(FreeChunk.read(cluster, free).totalSize()).isEqualTo(9);
 		}
 		assertFreeChain(cluster);
+		assertFreeChain(TestUtils.reopenMem(cluster));
 	}
 	
 	@DataProvider

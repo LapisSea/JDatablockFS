@@ -13,10 +13,10 @@ import com.lapissea.dfs.inspect.display.primitives.Path;
 import com.lapissea.dfs.inspect.display.renderers.BezierCurveRes;
 import com.lapissea.dfs.inspect.display.renderers.MultiRendererBuffer;
 import com.lapissea.dfs.inspect.display.renderers.PrimitiveBuffer;
+import com.lapissea.dfs.inspect.display.renderers.TestFonts;
 import com.lapissea.dfs.inspect.display.vk.wrap.Extent2D;
 import com.lapissea.dfs.objects.ChunkPointer;
 import com.lapissea.dfs.objects.NumberSize;
-import com.lapissea.dfs.tools.DrawFont;
 import com.lapissea.dfs.tools.DrawUtils.Range;
 import org.joml.Vector2f;
 import org.testng.annotations.Test;
@@ -32,12 +32,7 @@ import static org.testng.Assert.assertNotEquals;
 import static org.testng.Assert.assertTrue;
 
 public class GridPresentationTest{
-	private static final PrimitiveBuffer.FontRednerer FONT = new PrimitiveBuffer.FontRednerer(){
-		@Override
-		public boolean canDisplay(char c){ return true; }
-		@Override
-		public DrawFont.Bounds getStringBounds(String text, float scale){ return new DrawFont.Bounds(text.length()*scale/2, scale); }
-	};
+	private static final PrimitiveBuffer.FontRednerer FONT = TestFonts.HALF_WIDTH;
 	private static final GridUtils.ByteGridSize       GRID = new GridUtils.ByteGridSize(16, 20, new Extent2D(320, 600));
 	
 	@Test

@@ -6,7 +6,6 @@ import com.lapissea.dfs.config.GlobalConfig;
 import com.lapissea.dfs.core.AllocateTicket;
 import com.lapissea.dfs.core.DataProvider;
 import com.lapissea.dfs.exceptions.LockedFlagSet;
-import com.lapissea.dfs.io.instancepipe.CheckedPipe;
 import com.lapissea.dfs.io.instancepipe.StandardStructPipe;
 import com.lapissea.dfs.io.instancepipe.StructPipe;
 import com.lapissea.dfs.logging.Log;
@@ -289,16 +288,14 @@ public class SpecializedPipeTests{
 	<T1 extends IOInstance<T1>, T2 extends IOInstance<T2>> void boxedBooleanDuringAsyncInitialization() throws IOException, LockedFlagSet{
 		var fields = List.of(new FieldDef(Boolean.class, RandomGenerator::nextBoolean).withGetter(true).withFinalMod(true));
 		var random = new RawRandom(1234);
-		synchronized(ConfigDefs.OPTIMIZED_PIPE){
-			try(var ignore = ConfigDefs.OPTIMIZED_PIPE.temporarySet(ConfigDefs.PipeOptimization.SPECIAL_ONLY)){
-				for(int i = 0; i<32; i++){
-					// A single field bypasses dependency sorting, which otherwise waits for field descriptors.
-					BasicSpecial<T1, T2> pipes = makeBasicSpecial(fields, 15);
-					doIOTest(fields, pipes.basicPipe(), pipes.specialPipe(), random);
-					doIOTest(fields, pipes.specialPipe(), pipes.basicPipe(), random);
-				}
+		CodegenTestUtils.withSpecialOnly(() -> {
+			for(int i = 0; i<32; i++){
+				// A single field bypasses dependency sorting, which otherwise waits for field descriptors.
+				BasicSpecial<T1, T2> pipes = makeBasicSpecial(fields, 15);
+				doIOTest(fields, pipes.basicPipe(), pipes.specialPipe(), random);
+				doIOTest(fields, pipes.specialPipe(), pipes.basicPipe(), random);
 			}
-		}
+		});
 	}
 	
 	@Test(dataProvider = "fieldVariations", retryAnalyzer = SoftRetry.class, dependsOnGroups = "specializedSimple")
@@ -477,10 +474,8 @@ public class SpecializedPipeTests{
 	}
 	private static <T1 extends IOInstance<T1>> StructPipe<T1> makeUncheckedPipe(Class<T1> basic, boolean imidiate){
 		StructPipe<T1> pipe = imidiate? StandardStructPipe.of(basic, StagedInit.STATE_DONE) : StandardStructPipe.of(basic);
-		if(pipe instanceof CheckedPipe.Standard<T1> ch){
-			return ch.getUncheckedPipe();
-		}
-		return pipe;
+		//noinspection unchecked
+		return (StructPipe<T1>)CodegenTestUtils.unwrap(pipe);
 	}
 	
 	@SuppressWarnings("unchecked")

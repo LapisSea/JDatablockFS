@@ -6,10 +6,10 @@ import com.lapissea.dfs.inspect.SessionSetView;
 import com.lapissea.dfs.inspect.display.graph.ObjectGraph;
 import com.lapissea.dfs.inspect.display.renderers.MultiRendererBuffer;
 import com.lapissea.dfs.inspect.display.renderers.PrimitiveBuffer;
+import com.lapissea.dfs.inspect.display.renderers.TestFonts;
 import com.lapissea.dfs.inspect.display.vk.wrap.Extent2D;
 import com.lapissea.dfs.io.impl.MemoryData;
 import com.lapissea.dfs.objects.collections.IOMap;
-import com.lapissea.dfs.tools.DrawFont;
 import org.testng.annotations.Test;
 
 import java.util.ArrayList;
@@ -18,12 +18,7 @@ import java.util.List;
 import static org.testng.Assert.assertTrue;
 
 public class GraphPointerTest{
-	private static final PrimitiveBuffer.FontRednerer FONT = new PrimitiveBuffer.FontRednerer(){
-		@Override
-		public boolean canDisplay(char c)                               { return true; }
-		@Override
-		public DrawFont.Bounds getStringBounds(String text, float scale){ return new DrawFont.Bounds(text.length()*scale/2, scale); }
-	};
+	private static final PrimitiveBuffer.FontRednerer FONT = TestFonts.HALF_WIDTH;
 
 	@Test
 	public void everyBucketPointerIsFoundEvenPastTheFirstChunk() throws Exception{

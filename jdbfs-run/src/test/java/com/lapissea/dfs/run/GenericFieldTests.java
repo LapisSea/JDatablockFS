@@ -38,7 +38,6 @@ import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
-import static com.lapissea.dfs.type.StagedInit.STATE_DONE;
 import static com.lapissea.util.UtilL.async;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -46,23 +45,6 @@ public class GenericFieldTests{
 	
 	@AfterMethod
 	public void cleanup(ITestResult method){ TestUtils.cleanup(method); }
-	
-	@Test
-	void simpleGenericTest() throws IOException{
-		//noinspection unchecked
-		var pipe = StandardStructPipe.of((Class<GenericContainer<Object>>)(Class<?>)GenericContainer.class, STATE_DONE);
-		
-		var provider = TestUtils.testChunkProvider();
-		var chunk    = AllocateTicket.bytes(64).submit(provider);
-		
-		var container = new GenericContainer<>();
-		
-		container.value = new Dummy(123);
-		TestUtils.checkPipeInOutEquality(chunk, pipe, container);
-		
-		container.value = "This is a test.";
-		TestUtils.checkPipeInOutEquality(chunk, pipe, container);
-	}
 	
 	record Gen<T>(UnsafeBiFunction<RandomGenerator, DataProvider, T, IOException> gen, Class<T> type, String name){
 		Gen(UnsafeBiFunction<RandomGenerator, com.lapissea.dfs.core.DataProvider, T, IOException> gen, Class<T> type){
@@ -104,19 +86,6 @@ public class GenericFieldTests{
 		gens.add(new Gen<>((r, d) -> cp.get(r.nextInt(cp.size())).gen.apply(r, d), Object.class));
 		return gens;
 	}
-
-//	@DataProvider
-//	Object[][] genericCollections(){
-//		List<Gen<?>> gens = makeBaseGens();
-//
-//		return Stream.of(
-//			             gens.stream(),
-//			             gens.stream().flatMap(g1 -> wrappGenInCollections(g1, 20)),
-//			             gens.stream().flatMap(g1 -> wrappGenInCollections(g1, 20)).flatMap(g1 -> wrappGenInCollections(g1, 10))
-//		             ).flatMap(a -> a.sorted(Comparator.comparing(Gen::name)))
-//
-//		             .map(g -> new Object[]{g}).toArray(Object[][]::new);
-//	}
 	
 	private static Stream<Gen<?>> wrappGenInCollections(Gen<?> gen, int maxLen){
 		return Stream.concat(wrappGenInCollections(gen, maxLen, false), wrappGenInCollections(gen, maxLen, true));
@@ -189,11 +158,11 @@ public class GenericFieldTests{
 		           .map(g -> new Object[]{g}).toArray(Object[][]::new);
 	}
 	
-	@Test(dependsOnGroups = "rootProvider", dependsOnMethods = "simpleGenericTest", ignoreMissingDependencies = true, dataProvider = "genericCollectionsL1")
+	@Test(dependsOnGroups = "rootProvider", ignoreMissingDependencies = true, dataProvider = "genericCollectionsL1")
 	void genericStoreL1(Gen<?> generator) throws IOException{ genericStore(generator); }
-	@Test(dependsOnMethods = {"simpleGenericTest", "genericStoreL1"}, dataProvider = "genericCollectionsL2")
+	@Test(dependsOnMethods = "genericStoreL1", dataProvider = "genericCollectionsL2")
 	void genericStoreL2(Gen<?> generator) throws IOException{ genericStore(generator); }
-	@Test(dependsOnMethods = {"simpleGenericTest", "genericStoreL1", "genericStoreL2"}, dataProvider = "genericCollectionsL3")
+	@Test(dependsOnMethods = {"genericStoreL1", "genericStoreL2"}, dataProvider = "genericCollectionsL3")
 	void genericStoreL3(Gen<?> generator) throws IOException{ genericStore(generator); }
 	
 	private static final ThreadLocal<WeakReference<Cluster>> STRUCT_CACHE = ThreadLocal.withInitial(() -> new WeakReference<>(Cluster.emptyMem()));

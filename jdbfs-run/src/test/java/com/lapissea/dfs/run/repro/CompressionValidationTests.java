@@ -15,26 +15,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
- * Packed data must round-trip, and malformed headers and blocks must report IOException.
+ * Malformed headers and blocks must report IOException.
  */
 public class CompressionValidationTests{
-	@DataProvider
-	public Object[][] compressionTypes(){
-		return new Object[][]{{IOCompression.Type.RLE}, {IOCompression.Type.LZ4}, {IOCompression.Type.LZ4_FAST}};
-	}
-	
 	private static byte[] twoRuns(){
 		var data = new byte[200];
 		Arrays.fill(data, 0, 100, (byte)1);
 		Arrays.fill(data, 100, 200, (byte)2);
 		return data;
-	}
-	
-	@Test(dataProvider = "compressionTypes")
-	public void validPayloadsRoundTrip(IOCompression.Type type) throws IOException{
-		for(byte[] data : new byte[][]{new byte[0], {42}, {1, 2, 3, 4, 5}, twoRuns()}){
-			assertThat(type.unpack(type.pack(data))).as("%s round trip of %d bytes", type, data.length).isEqualTo(data);
-		}
 	}
 	
 	@DataProvider

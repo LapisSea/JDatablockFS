@@ -1,16 +1,12 @@
 package com.lapissea.dfs.run;
 
-import com.lapissea.dfs.core.AllocateTicket;
 import com.lapissea.dfs.core.Cluster;
 import com.lapissea.dfs.core.DefragmentManager;
-import com.lapissea.dfs.io.IOHook;
-import com.lapissea.dfs.io.IOInterface;
 import com.lapissea.dfs.io.impl.MemoryData;
 import com.lapissea.dfs.objects.ChunkPointer;
 import com.lapissea.dfs.objects.collections.HashIOMap;
 import com.lapissea.dfs.objects.collections.IOMap;
 import com.lapissea.dfs.type.IOInstance;
-import com.lapissea.dfs.type.IOType;
 import com.lapissea.dfs.type.field.annotations.IODependency;
 import com.lapissea.dfs.type.field.annotations.IOValue;
 import com.lapissea.fuzz.FuzzingRunner;
@@ -20,24 +16,24 @@ import com.lapissea.fuzz.RNGEnum;
 import com.lapissea.fuzz.RunMark;
 import com.lapissea.fuzz.distributed.master.DistributedSession;
 import org.testng.annotations.BeforeClass;
+import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 
 import java.io.IOException;
 import java.io.Serial;
 import java.io.Serializable;
 import java.io.UncheckedIOException;
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Random;
 import java.util.random.RandomGenerator;
-import java.util.stream.LongStream;
 
 import static com.lapissea.dfs.core.DefragmentManager.FreeFoundAction.ERROR;
 import static com.lapissea.dfs.run.FuzzingUtils.stableRunAndSave;
+import static com.lapissea.dfs.run.HashIOMapTestUtils.alloc;
+import static com.lapissea.dfs.run.HashIOMapTestUtils.open;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
@@ -117,10 +113,6 @@ public class HashIOMapMixedTests{
 		};
 	}
 
-	private static ChunkPointer alloc(Cluster cluster, int i) throws IOException{
-		return AllocateTicket.bytes(16).withDataPopulated((p, io) -> io.writeInt8(i)).submit(cluster).getPtr();
-	}
-
 	private static Object value(Cluster cluster, int i) throws IOException{
 		return switch(Math.floorMod(i, 7)){
 			case 0 -> i;
@@ -131,10 +123,6 @@ public class HashIOMapMixedTests{
 			case 5 -> new Owner(i, alloc(cluster, i));
 			default -> new int[]{i, i + 1, i + 2};
 		};
-	}
-
-	private static IOMap<Object, Object> open(Cluster cluster) throws IOException{
-		return cluster.roots().<IOMap<Object, Object>>builder(1).withType(IOType.of(HashIOMap.class, Object.class, Object.class)).request();
 	}
 
 	private static Map<Object, Object> contents(IOMap<Object, Object> map) throws IOException{
@@ -199,16 +187,20 @@ public class HashIOMapMixedTests{
 		cluster.scanGarbage(ERROR);
 	}
 
-	@Test
-	public void getEntryReturnsTheStoredKeyOfLargeEntry() throws IOException{
-		var map   = open(Cluster.emptyMem());
-		var large = "x".repeat(2000);
-		map.put(new TaggedKey(1, "stored"), large);
+	@DataProvider
+	static Object[][] entryValues(){
+		return new Object[][]{{"v"}, {"x".repeat(2000)}};
+	}
+	
+	@Test(dataProvider = "entryValues")
+	public void getEntryReturnsTheStoredKey(String value) throws IOException{
+		var map = open(Cluster.emptyMem());
+		map.put(new TaggedKey(1, "stored"), value);
 		
 		var entry = map.getEntry(new TaggedKey(1, "asked"));
 		
 		assertThat(((TaggedKey)entry.getKey()).tag).isEqualTo("stored");
-		assertThat(entry.getValue()).isEqualTo(large);
+		assertThat(entry.getValue()).isEqualTo(value);
 	}
 	
 	@Test
@@ -250,33 +242,8 @@ public class HashIOMapMixedTests{
 	}
 	
 	@Test
-	public void getEntryReturnsTheStoredKey() throws IOException{
-		var map = open(Cluster.emptyMem());
-		map.put(new TaggedKey(1, "stored"), "v");
-
-		var entry = map.getEntry(new TaggedKey(1, "asked"));
-
-		assertThat(((TaggedKey)entry.getKey()).tag).isEqualTo("stored");
-		assertThat(entry.getValue()).isEqualTo("v");
-	}
-
-	private static final class WriteLog implements IOHook{
-		boolean armed;
-		final List<byte[]> snapshots = new ArrayList<>();
-
-		@Override
-		public void writeEvent(IOInterface data, LongStream changeIds) throws IOException{
-			if(!armed) return;
-			var snapshot = data.readAll();
-			// A commit applies its writes then its shrink as separate events, the WAL makes them one crash point
-			if(!snapshots.isEmpty() && snapshot.length<snapshots.getLast().length) snapshots.removeLast();
-			snapshots.add(snapshot);
-		}
-	}
-
-	@Test
 	public void crashConsistency() throws IOException{
-		var log     = new WriteLog();
+		var log     = new HashIOMapTestUtils.WriteLog();
 		var cluster = Cluster.init(MemoryData.builder().withOnWrite(log).build());
 		var map     = open(cluster);
 		var rand    = new Random(31);
@@ -316,7 +283,7 @@ public class HashIOMapMixedTests{
 	 */
 	@Test
 	public void crashConsistencyOfChainedNodes() throws IOException{
-		var log     = new WriteLog();
+		var log     = new HashIOMapTestUtils.WriteLog();
 		var cluster = Cluster.init(MemoryData.builder().withOnWrite(log).build());
 		var map     = open(cluster);
 		var model   = new HashMap<Object, Object>();

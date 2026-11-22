@@ -11,7 +11,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.testng.Assert.assertEquals;
 import static org.testng.Assert.assertFalse;
-import static org.testng.Assert.assertThrows;
 import static org.testng.Assert.assertTrue;
 
 public class IOTransactionScopeTests{
@@ -63,78 +62,45 @@ public class IOTransactionScopeTests{
 	}
 	
 	/**
-	 * Nested scopes join their root, which applies everything once when it closes. Closing a scope again does nothing,
-	 * also while a later transaction is open.
+	 * Nested scopes join their root, which applies everything once when it closes, not when it commits. Closing a
+	 * scope again does nothing, also while a later transaction is open.
 	 */
 	@Test
 	public void nestedScopesAndRepeatedCloseDoNotAffectLaterTransactions() throws IOException{
 		var writes = new AtomicInteger();
 		var source = source(writes);
 		var parent = source.openIOTransaction();
-		var child  = source.openIOTransaction();
 		try(var io = source.ioAt(0)){
 			io.writeInt1(10);
+		}
+		var child = source.openIOTransaction();
+		try(var io = source.ioAt(1)){
+			io.writeInt1(11);
 		}
 		child.commit();
 		child.close();
 		assertEquals(writes.get(), 0, "A nested scope applies nothing on its own");
+		assertEquals(source.readAll(), new byte[]{10, 11, 0, 0});
 		try(var io = source.io()){
 			assertFalse(io.isDirect());
 		}
 		parent.commit();
+		assertEquals(writes.get(), 0, "The root applies on close, not on commit");
 		parent.close();
 		assertEquals(writes.get(), 1);
 		
 		try(var later = source.openIOTransaction()){
-			try(var io = source.ioAt(1)){
+			try(var io = source.ioAt(2)){
 				io.writeInt1(20);
 			}
 			parent.close();
 			child.close();
 			assertEquals(writes.get(), 1);
-			assertEquals(source.readAll(), new byte[]{10, 20, 0, 0});
+			assertEquals(source.readAll(), new byte[]{10, 11, 20, 0});
 			try(var io = source.io()){ assertFalse(io.isDirect()); }
 			later.commit();
 		}
 		assertEquals(writes.get(), 2);
 		try(var io = source.io()){ assertTrue(io.isDirect()); }
-	}
-	
-	/// Closing without a commit rolls back, and a failed nested scope takes its whole root with it.
-	@Test
-	public void uncommittedScopesRollBack() throws IOException{
-		var writes = new AtomicInteger();
-		var source = source(writes);
-		
-		try(var tx = source.openIOTransaction()){
-			try(var io = source.ioAt(0)){
-				io.writeInt1(1);
-			}
-		}
-		assertEquals(writes.get(), 0);
-		assertEquals(source.readAll(), new byte[4]);
-		
-		var parent = source.openIOTransaction();
-		try(var io = source.ioAt(1)){
-			io.writeInt1(2);
-		}
-		var child = source.openIOTransaction();
-		try(var io = source.ioAt(2)){
-			io.writeInt1(3);
-		}
-		child.close();
-		assertThrows(IllegalStateException.class, parent::commit);
-		parent.close();
-		assertEquals(writes.get(), 0);
-		assertEquals(source.readAll(), new byte[4], "The parent's own writes roll back too");
-		
-		try(var tx = source.openIOTransaction()){
-			try(var io = source.ioAt(3)){
-				io.writeInt1(4);
-			}
-			tx.commit();
-		}
-		assertEquals(writes.get(), 1, "A rolled back root leaves later transactions working");
-		assertEquals(source.readAll(), new byte[]{0, 0, 0, 4});
 	}
 }

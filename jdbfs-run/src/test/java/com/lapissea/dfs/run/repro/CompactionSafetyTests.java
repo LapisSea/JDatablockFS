@@ -4,7 +4,6 @@ import com.lapissea.dfs.core.AllocateTicket;
 import com.lapissea.dfs.core.Cluster;
 import com.lapissea.dfs.core.DefragmentManager;
 import com.lapissea.dfs.core.chunk.Chunk;
-import com.lapissea.dfs.core.chunk.FreeChunk;
 import com.lapissea.dfs.exceptions.FreeWhileUsed;
 import com.lapissea.dfs.objects.ChunkPointer;
 import com.lapissea.dfs.objects.NumberSize;
@@ -87,37 +86,6 @@ public class CompactionSafetyTests{
 		cluster.scanGarbage(DefragmentManager.FreeFoundAction.ERROR);
 		IntrusiveAllocatorTests.assertFreeChain(cluster);
 		return result;
-	}
-	
-	@DataProvider
-	public Object[][] remainders(){
-		var result = new Object[10][];
-		for(int i = 0; i<result.length; i++) result[i] = new Object[]{i};
-		return result;
-	}
-	
-	@Test(dataProvider = "remainders")
-	public void frontSplitPreservesEveryTinyRemainderAndMaximumPointerWidth(int remaining) throws Exception{
-		var cluster = Cluster.emptyMem();
-		var hole    = AllocateTicket.bytes(14 + remaining).submit(cluster);
-		var guard   = AllocateTicket.bytes(32).submit(cluster);
-		cluster.getMemoryManager().free(hole);
-		var    ticket      = AllocateTicket.bytes(6).withExplicitNextSize(Optional.of(NumberSize.LONG));
-		byte[] beforeProbe = cluster.getSource().readAll();
-		assertThat(cluster.getMemoryManager().canAllocBefore(ticket, guard.getPtr())).isTrue();
-		assertThat(cluster.getSource().readAll()).isEqualTo(beforeProbe);
-		var result = cluster.getMemoryManager().allocBefore(ticket, guard.getPtr());
-		assertThat(result.getPtr()).isEqualTo(hole.getPtr());
-		assertThat(result.getNextSize()).isEqualTo(NumberSize.LONG);
-		if(remaining<9){
-			assertThat(result.dataEnd()).isEqualTo(guard.getPtr().getValue());
-			assertThat(cluster.getMemoryManager().getFreeChunks()).isEmpty();
-		}else{
-			var pointer = ChunkPointer.of(result.dataEnd());
-			assertThat(FreeChunk.read(cluster, pointer).totalSize()).isEqualTo(9);
-		}
-		IntrusiveAllocatorTests.assertFreeChain(cluster);
-		IntrusiveAllocatorTests.assertFreeChain(TestUtils.reopenMem(cluster));
 	}
 	
 	@Test

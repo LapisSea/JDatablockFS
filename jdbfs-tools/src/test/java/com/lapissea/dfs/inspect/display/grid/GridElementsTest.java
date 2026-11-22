@@ -5,11 +5,10 @@ import com.lapissea.dfs.core.Cluster;
 import com.lapissea.dfs.inspect.IPC;
 import com.lapissea.dfs.inspect.SessionSetView;
 import com.lapissea.dfs.inspect.display.renderers.MultiRendererBuffer;
-import com.lapissea.dfs.inspect.display.renderers.PrimitiveBuffer;
+import com.lapissea.dfs.inspect.display.renderers.TestFonts;
 import com.lapissea.dfs.inspect.display.vk.wrap.Extent2D;
 import com.lapissea.dfs.io.instancepipe.StandardStructPipe;
 import com.lapissea.dfs.objects.text.AutoText;
-import com.lapissea.dfs.tools.DrawFont;
 import com.lapissea.dfs.type.IOInstance;
 import com.lapissea.dfs.type.field.annotations.IOValue;
 import org.testng.annotations.Test;
@@ -114,12 +113,7 @@ public class GridElementsTest{
 	public void sceneShowsDecodedTextAndIndexedElements() throws Exception{
 		var fixture = fixture();
 		fixture.cluster().roots().builder("elements").withGenerator(fixture::values).request();
-		var font = new PrimitiveBuffer.FontRednerer(){
-			@Override
-			public boolean canDisplay(char c)                              { return true; }
-			@Override
-			public DrawFont.Bounds getStringBounds(String text, float size){ return new DrawFont.Bounds(text.length()*size/2, size); }
-		};
+		var font = TestFonts.HALF_WIDTH;
 		var target = new MultiRendererBuffer.TokenBuilder(font);
 		var grid   = new GridUtils.ByteGridSize(64, 20, new Extent2D(1280, 1000));
 		var scene  = new GridScene(target, new SessionSetView.FrameData(fixture.cluster().getSource(), IPC.RangeSet.EMPTY, ""), grid);

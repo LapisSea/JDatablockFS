@@ -395,10 +395,15 @@ public class SlowTests{
 		);
 	}
 	
-	@Test(dependsOnGroups = "rootProvider", ignoreMissingDependencies = true)
-	void simpleHashSet() throws IOException{
+	@DataProvider
+	static Object[][] setTypes(){
+		return new Object[][]{{IOHashSet.class}, {IOTreeSet.class}};
+	}
+	
+	@Test(dependsOnGroups = "rootProvider", ignoreMissingDependencies = true, dataProvider = "setTypes")
+	void simpleSet(@SuppressWarnings("rawtypes") Class<? extends IOSet> type) throws IOException{
 		checkSet(
-			IOHashSet.class, (d, set) -> {
+			type, (d, set) -> {
 				set.add(2);
 				set.add(1);
 				set.add(3);
@@ -416,23 +421,7 @@ public class SlowTests{
 		runSetFuzz(1_000_000, IOHashSet.class);
 	}
 	
-	@Test(dependsOnGroups = "rootProvider", ignoreMissingDependencies = true)
-	void simpleTreeSet() throws IOException{
-		checkSet(
-			IOTreeSet.class, (d, set) -> {
-				set.add(2);
-				set.add(1);
-				set.add(3);
-				set.add(4);
-				set.remove(2);
-				set.contains(2);
-				set.contains(3);
-				set.add(5);
-				set.remove(5);
-			}, false);
-	}
-	
-	@Test(dependsOnMethods = "simpleTreeSet", ignoreMissingDependencies = true)
+	@Test(dependsOnMethods = "simpleSet", ignoreMissingDependencies = true)
 	void fuzzTreeSet(){
 		runSetFuzz(200_000, IOTreeSet.class);
 	}

@@ -1,14 +1,32 @@
 package com.lapissea.dfs.inspect.display.renderers;
- 
+
+import com.lapissea.dfs.core.Cluster;
+import com.lapissea.dfs.inspect.IPC;
+import com.lapissea.dfs.inspect.SessionSetView;
 import com.lapissea.dfs.inspect.display.DeviceGC;
+import com.lapissea.dfs.inspect.display.VulkanCodeException;
 import com.lapissea.dfs.inspect.display.grid.GridCamera;
+import com.lapissea.dfs.inspect.display.grid.GridElementsTest;
+import com.lapissea.dfs.inspect.display.grid.GridScene;
 import com.lapissea.dfs.inspect.display.grid.GridUtils;
 import com.lapissea.dfs.inspect.display.vk.BackedVkBuffer;
+import com.lapissea.dfs.inspect.display.vk.Flags;
 import com.lapissea.dfs.inspect.display.vk.VulkanCore;
+import com.lapissea.dfs.inspect.display.vk.enums.VkBufferUsageFlag;
+import com.lapissea.dfs.inspect.display.vk.enums.VkFormat;
+import com.lapissea.dfs.inspect.display.vk.enums.VkImageAspectFlag;
+import com.lapissea.dfs.inspect.display.vk.enums.VkImageLayout;
+import com.lapissea.dfs.inspect.display.vk.enums.VkImageUsageFlag;
+import com.lapissea.dfs.inspect.display.vk.enums.VkImageViewType;
+import com.lapissea.dfs.inspect.display.vk.enums.VkMemoryPropertyFlag;
+import com.lapissea.dfs.inspect.display.vk.enums.VkSampleCountFlag;
 import com.lapissea.dfs.inspect.display.vk.wrap.Extent2D;
 import com.lapissea.dfs.inspect.display.vk.wrap.FrameBuffer;
 import com.lapissea.dfs.inspect.display.vk.wrap.RenderPass;
+import com.lapissea.dfs.inspect.display.vk.wrap.VkDeviceMemory;
 import com.lapissea.dfs.inspect.display.vk.wrap.VkImage;
+import com.lapissea.dfs.inspect.display.vk.wrap.VkImageView;
+import com.lapissea.dfs.io.impl.MemoryData;
 import org.joml.Vector4f;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.VK10;
@@ -17,12 +35,50 @@ import org.lwjgl.vulkan.VkCommandBuffer;
 import org.lwjgl.vulkan.VkImageMemoryBarrier;
 
 import java.nio.ByteBuffer;
+import java.util.Map;
 
-/** Shared frame rendering and pixel readback for the merge pixel identity tests. */
+/** Shared scenes, frame rendering and pixel readback for the merge pixel identity tests. */
 final class GpuRenderHarness{
 	private GpuRenderHarness(){ }
 	
 	record Diff(int pixels, int firstPixelIndex, String firstPixelA, String firstPixelB){ }
+	
+	/** An offscreen color image with its framebuffer and a host buffer to read its pixels back. */
+	static final class Target implements AutoCloseable{
+		final Extent2D       size;
+		final VkImage        image;
+		final VkDeviceMemory memory;
+		final VkImageView    view;
+		final BackedVkBuffer readback;
+		final RenderPass     renderPass;
+		final FrameBuffer    framebuffer;
+		
+		Target(VulkanCore core, int width, int height) throws VulkanCodeException{
+			size = new Extent2D(width, height);
+			image = core.device.createImage(width, height, VkFormat.R8G8B8A8_UNORM,
+			                                Flags.of(VkImageUsageFlag.COLOR_ATTACHMENT, VkImageUsageFlag.TRANSFER_SRC),
+			                                VkSampleCountFlag.N1, 1);
+			memory = image.allocateAndBindRequiredMemory(core.physicalDevice, VkMemoryPropertyFlag.DEVICE_LOCAL);
+			view = image.createImageView(VkImageViewType.TYPE_2D, image.format, VkImageAspectFlag.COLOR);
+			readback = core.device.allocateHostBuffer((long)width*height*4, VkBufferUsageFlag.TRANSFER_DST);
+			renderPass = core.getRenderPass(image.format, VkSampleCountFlag.N1, VkImageLayout.TRANSFER_SRC_OPTIMAL, true);
+			framebuffer = renderPass.createFrameBuffer(Map.of(RenderPass.AttachmentSlot.RESULT_IMAGE, view), size);
+		}
+		
+		byte[] render(VulkanCore core, MultiRendererBuffer multi, GridUtils.ByteGridSize grid, MultiRendererBuffer.RenderToken token,
+		              GridCamera.View camera, DeviceGC deviceGC) throws Exception{
+			return GpuRenderHarness.render(core, multi, grid, token, camera, renderPass, framebuffer, size, image, readback, deviceGC);
+		}
+		
+		@Override
+		public void close() throws VulkanCodeException{
+			framebuffer.close();
+			readback.close();
+			view.close();
+			memory.close();
+			image.close();
+		}
+	}
 	
 	/** Renders the token with the camera into the image and reads the pixels back. */
 	static byte[] render(VulkanCore core, MultiRendererBuffer multi, GridUtils.ByteGridSize grid,
@@ -56,6 +112,22 @@ final class GpuRenderHarness{
 			pixels.get(out);
 			return out;
 		}
+	}
+	
+	/** A frame holding a few roots of every grid element kind. */
+	static SessionSetView.FrameData valuesFrame() throws Exception{
+		var cluster = Cluster.emptyMem();
+		for(int i = 0; i<5; i++) cluster.roots().builder("values" + i).withGenerator(GridElementsTest.Values::new).request();
+		// GridScene opens its own providers over the frame contents, so hand it an unclaimed view
+		// instead of the cluster's source (which is owned by the cluster and would be rejected).
+		return new SessionSetView.FrameData(MemoryData.viewOf(cluster.getSource().readAll()), IPC.RangeSet.EMPTY, "");
+	}
+	
+	static MergingPrimitiveBuffer buildScene(PrimitiveBuffer.FontRednerer font, GridUtils.ByteGridSize grid, SessionSetView.FrameData frame, boolean merge) throws Exception{
+		var buffer = new MergingPrimitiveBuffer(font, grid, merge);
+		var scene  = new GridScene(buffer, frame, grid);
+		scene.build();
+		return buffer;
 	}
 	
 	/** Null if all pixels are equal, else a description of the first mismatch. */

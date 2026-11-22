@@ -13,6 +13,7 @@ import com.lapissea.jorth.lang.ClassName;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 
+import java.io.IOException;
 import java.lang.invoke.MethodHandles;
 import java.util.Arrays;
 import java.util.Map;
@@ -27,31 +28,26 @@ public class CompressionTests{
 		return Arrays.stream(IOCompression.Type.values()).map(t -> new Object[]{t}).toArray(Object[][]::new);
 	}
 	
-	@Test
-	void requireLZ4(){
-		IOCompression.Type.LZ4_FAST.pack(new byte[10]);
-	}
-	
 	@Test(dataProvider = "comps")
-	void directIntegrity(IOCompression.Type type){
+	void directIntegrity(IOCompression.Type type) throws IOException{
+		var run = new byte[10];
+		Arrays.fill(run, (byte)1);
+		for(byte[] raw : new byte[][]{new byte[0], {42}, run}){
+			assertThat(type.unpack(type.pack(raw))).as("%s round trip of %d bytes", type, raw.length).containsExactly(raw);
+		}
+		
 		distributedRandomBatch(500, (r, iter) -> {
 			try{
-				byte[] raw;
-				if(iter == 0){
-					raw = new byte[10];
-					Arrays.fill(raw, (byte)(1));
-				}else{
-					raw = new byte[r.nextInt(1000)];
-					for(int i = 0; i<raw.length; ){
-						if(r.nextFloat()<0.2){
-							for(int to = Math.min(i + r.nextInt(300) + 1, raw.length); i<to; i++){
-								raw[i] = (byte)r.nextInt(256);
-							}
-						}else{
-							var b = (byte)r.nextInt(256);
-							for(int to = Math.min(i + r.nextInt(200) + 1, raw.length); i<to; i++){
-								raw[i] = b;
-							}
+				byte[] raw = new byte[r.nextInt(1000)];
+				for(int i = 0; i<raw.length; ){
+					if(r.nextFloat()<0.2){
+						for(int to = Math.min(i + r.nextInt(300) + 1, raw.length); i<to; i++){
+							raw[i] = (byte)r.nextInt(256);
+						}
+					}else{
+						var b = (byte)r.nextInt(256);
+						for(int to = Math.min(i + r.nextInt(200) + 1, raw.length); i<to; i++){
+							raw[i] = b;
 						}
 					}
 				}

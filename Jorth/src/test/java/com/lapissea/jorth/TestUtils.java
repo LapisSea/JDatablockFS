@@ -5,10 +5,16 @@ import com.lapissea.jorth.lang.ClassName;
 import com.lapissea.util.LogUtil;
 import com.lapissea.util.function.UnsafeBiConsumer;
 import com.lapissea.util.function.UnsafeConsumer;
+import org.objectweb.asm.ClassReader;
+import org.objectweb.asm.ClassVisitor;
+import org.objectweb.asm.MethodVisitor;
+import org.objectweb.asm.Opcodes;
+import org.testng.annotations.DataProvider;
 
 import java.lang.reflect.ParameterizedType;
 import java.lang.reflect.Type;
 import java.nio.ByteBuffer;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.function.IntSupplier;
 import java.util.function.IntUnaryOperator;
@@ -157,5 +163,75 @@ public final class TestUtils{
 		};
 		//noinspection unchecked
 		return (T)type.cast(instO);
+	}
+	
+	/// Builds the class file without loading it, so emitted bytes can be inspected.
+	static byte[] generateBytes(UnsafeConsumer<ClassDefinition, MalformedJorth> generator) throws MalformedJorth{
+		var cd = new ClassDefinition(null);
+		cd.name(ClassName.dotted(autoName()));
+		generator.accept(cd);
+		return cd.getClassFile();
+	}
+	
+	/// Collects the opcodes of one method of a generated class file.
+	static List<Integer> collectOpcodes(byte[] bytes, String methodName){
+		var ops = new ArrayList<Integer>();
+		new ClassReader(bytes).accept(new ClassVisitor(Opcodes.ASM9){
+			@Override
+			public MethodVisitor visitMethod(int access, String name, String descriptor, String signature, String[] exceptions){
+				if(!name.equals(methodName)) return null;
+				return new MethodVisitor(Opcodes.ASM9){
+					@Override
+					public void visitInsn(int opcode){
+						ops.add(opcode);
+					}
+					@Override
+					public void visitIntInsn(int opcode, int operand){
+						ops.add(opcode);
+					}
+					@Override
+					public void visitTypeInsn(int opcode, String type){
+						ops.add(opcode);
+					}
+					@Override
+					public void visitVarInsn(int opcode, int var){
+						ops.add(opcode);
+					}
+					@Override
+					public void visitFieldInsn(int opcode, String owner, String name, String descriptor){
+						ops.add(opcode);
+					}
+					@Override
+					public void visitMethodInsn(int opcode, String owner, String name, String descriptor, boolean isInterface){
+						ops.add(opcode);
+					}
+				};
+			}
+		}, ClassReader.SKIP_FRAMES);
+		return ops;
+	}
+	
+	@DataProvider
+	public static Object[][] equalityRows(){
+		return new Object[][]{
+			{Object.class, new Object(), new Object(), false},
+			{Object.class, "same", "same", true},
+			{int.class, 1, 2, false},
+			{int.class, 42, 42, true},
+			{long.class, 1L, 2L, false},
+			{long.class, 999L, 999L, true},
+			{float.class, 1.0f, 2.0f, false},
+			{float.class, 3.14f, 3.14f, true},
+			{double.class, 1.0, 2.0, false},
+			{double.class, 2.718, 2.718, true},
+			{boolean.class, true, false, false},
+			{boolean.class, true, true, true},
+			{char.class, 'a', 'b', false},
+			{char.class, 'x', 'x', true},
+			{byte.class, (byte)1, (byte)2, false},
+			{byte.class, (byte)7, (byte)7, true},
+			{short.class, (short)1, (short)2, false},
+			{short.class, (short)10, (short)10, true},
+			};
 	}
 }

@@ -20,19 +20,6 @@ public class IOTransactionTests{
 	}
 	
 	@Test
-	void simpleWriteRead() throws IOException{
-		var mem = initialMem(4);
-		
-		try(var ignore = mem.startTransaction()){
-			try(var io = mem.io()){
-				io.setPos(1);
-				io.write(new byte[]{11, 12});
-				checkMismatchBin(mem, 0, 11, 12, 3);
-			}
-			ignore.commit();
-		}
-	}
-	@Test
 	void overwrite() throws IOException{
 		var mem = initialMem(4);
 		

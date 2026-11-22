@@ -146,14 +146,6 @@ public class GeneralTests{
 	}
 	
 	@Test(dataProvider = "lists", groups = "lists")
-	<L extends IOInstance.Unmanaged<L> & IOList<Dummy>> void listTestSimpleAdd(Class<L> listType) throws IOException{
-		listEqualityTest(TestInfo.of(listType), listType, Dummy.class, list -> {
-			list.add(new Dummy(69));
-			list.add(new Dummy(420));
-		}, false);
-	}
-	
-	@Test(dataProvider = "lists", groups = "lists")
 	<L extends IOInstance.Unmanaged<L> & IOList<Dummy>> void listSingleAdd(Class<L> listType) throws IOException{
 		listEqualityTest(TestInfo.of(listType), listType, Dummy.class, list -> {
 			list.add(Dummy.first());
@@ -232,19 +224,16 @@ public class GeneralTests{
 		);
 	}
 	
-	@Test(groups = {"rootProvider"})
-	void rootIntProvide() throws IOException{
-		var cl = Cluster.init(MemoryData.empty());
-		cl.roots().provide(1, -123);
-		int val = cl.roots().require(1, int.class);
-		assertThat(val).isEqualTo(-123);
+	@org.testng.annotations.DataProvider
+	static Object[][] intRootTypes(){
+		return new Object[][]{{int.class}, {Integer.class}};
 	}
 	
-	@Test(groups = {"rootProvider"})
-	void rootIntegerProvide() throws IOException{
+	@Test(groups = {"rootProvider"}, dataProvider = "intRootTypes")
+	void rootIntProvide(Class<?> type) throws IOException{
 		var cl = Cluster.init(MemoryData.empty());
 		cl.roots().provide(1, -123);
-		Integer val = cl.roots().require(1, Integer.class);
+		Object val = cl.roots().require(1, type);
 		assertThat(val).isEqualTo(-123);
 	}
 	

@@ -10,12 +10,12 @@ import com.lapissea.dfs.inspect.display.Col;
 import com.lapissea.dfs.inspect.display.primitives.Path;
 import com.lapissea.dfs.inspect.display.renderers.MultiRendererBuffer;
 import com.lapissea.dfs.inspect.display.renderers.PrimitiveBuffer;
+import com.lapissea.dfs.inspect.display.renderers.TestFonts;
 import com.lapissea.dfs.inspect.display.vk.wrap.Extent2D;
 import com.lapissea.dfs.io.impl.MemoryData;
 import com.lapissea.dfs.io.instancepipe.StandardStructPipe;
 import com.lapissea.dfs.objects.ChunkPointer;
 import com.lapissea.dfs.objects.collections.IOMap;
-import com.lapissea.dfs.tools.DrawFont;
 import com.lapissea.dfs.type.IOInstance;
 import com.lapissea.dfs.type.WordSpace;
 import com.lapissea.dfs.type.field.annotations.IOValue;
@@ -70,12 +70,7 @@ public class GridCorruptionTest{
 		assertTrue(result.fields().stream().anyMatch(f -> f.field().getName().equals("last") && f.value().equals(333)));
 	}
 	
-	private static final PrimitiveBuffer.FontRednerer FONT = new PrimitiveBuffer.FontRednerer(){
-		@Override
-		public boolean canDisplay(char c)                               { return false; }
-		@Override
-		public DrawFont.Bounds getStringBounds(String text, float scale){ return new DrawFont.Bounds(text.length()*scale/2, scale); }
-	};
+	private static final PrimitiveBuffer.FontRednerer FONT = TestFonts.halfWidth(false);
 	private static GridScene scene(byte[] bytes) throws Exception{
 		var buffer = new MultiRendererBuffer.TokenBuilder(FONT);
 		var result = new GridScene(buffer, new SessionSetView.FrameData(MemoryData.viewOf(bytes), IPC.RangeSet.EMPTY, ""),

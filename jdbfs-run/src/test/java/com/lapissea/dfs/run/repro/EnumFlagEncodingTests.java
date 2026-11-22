@@ -74,17 +74,6 @@ public class EnumFlagEncodingTests{
 	}
 	
 	@Test(dataProvider = "universes")
-	public <T extends Enum<T>> void singleValueReadsFlagEncoding(EnumUniverse<T> universe) throws IOException{
-		for(var value : universe){
-			var out   = new ContentOutputBuilder();
-			var flags = new FlagWriter(NumberSize.BYTE);
-			flags.writeEnum(universe, value);
-			flags.fillRestAllOne().export(out);
-			Assert.assertEquals(FlagReader.readSingle(new ContentInputStream.BA(out.toByteArray()), universe), value);
-		}
-	}
-	
-	@Test(dataProvider = "universes")
 	public <T extends Enum<T>> void unsetPaddingBitIsRejected(EnumUniverse<T> universe) throws IOException{
 		var out   = new ContentOutputBuilder();
 		var flags = new FlagWriter(NumberSize.BYTE);

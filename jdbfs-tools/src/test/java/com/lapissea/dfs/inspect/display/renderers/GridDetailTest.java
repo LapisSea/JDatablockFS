@@ -15,7 +15,6 @@ import com.lapissea.dfs.inspect.display.primitives.VertexBuilder;
 import com.lapissea.dfs.inspect.display.vk.DrawUtilsVK;
 import com.lapissea.dfs.inspect.display.vk.enums.VkShaderStageFlag;
 import com.lapissea.dfs.inspect.display.vk.wrap.Extent2D;
-import com.lapissea.dfs.tools.DrawFont;
 import org.joml.Matrix3x2f;
 import org.lwjgl.vulkan.VK12;
 import org.testng.annotations.Test;
@@ -28,12 +27,7 @@ import static org.testng.Assert.assertFalse;
 import static org.testng.Assert.assertTrue;
 
 public class GridDetailTest{
-	private static final PrimitiveBuffer.FontRednerer FONT = new PrimitiveBuffer.FontRednerer(){
-		@Override
-		public boolean canDisplay(char c)                               { return true; }
-		@Override
-		public DrawFont.Bounds getStringBounds(String text, float scale){ return new DrawFont.Bounds(text.length()*scale/2, scale); }
-	};
+	private static final PrimitiveBuffer.FontRednerer FONT = TestFonts.HALF_WIDTH;
 	private static Geometry.IndexedMesh quad(){
 		var mesh = new Geometry.IndexedMesh(new VertexBuilder(), new IndexBuilder());
 		DrawUtilsVK.fillQuad(mesh, Col.BLUE, 0, 0, 20, 20);

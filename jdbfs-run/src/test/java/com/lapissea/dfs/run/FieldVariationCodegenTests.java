@@ -2,7 +2,6 @@ package com.lapissea.dfs.run;
 
 import com.lapissea.dfs.core.AllocateTicket;
 import com.lapissea.dfs.core.DataProvider;
-import com.lapissea.dfs.io.instancepipe.CheckedPipe;
 import com.lapissea.dfs.io.instancepipe.StandardStructPipe;
 import com.lapissea.dfs.io.instancepipe.StructPipe;
 import com.lapissea.dfs.type.IOInstance;
@@ -15,6 +14,8 @@ import org.testng.annotations.Test;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 
+import static com.lapissea.dfs.run.CodegenTestUtils.assertGenerated;
+import static com.lapissea.dfs.run.CodegenTestUtils.readInto;
 import static org.assertj.core.api.Assertions.assertThat;
 
 public class FieldVariationCodegenTests{
@@ -33,8 +34,7 @@ public class FieldVariationCodegenTests{
 	@Test
 	public void nullableEnumAndCompression() throws IOException{
 		StructPipe<Value> generated = StandardStructPipe.of(Value.class, StructPipe.STATE_DONE);
-		var               unchecked = generated instanceof CheckedPipe.Standard<Value> checked? checked.getUncheckedPipe() : generated;
-		assertThat(unchecked).isInstanceOf(StructPipe.SpecializedImplementation.class);
+		assertGenerated(generated);
 		var interpreted = new StandardStructPipe<>(Struct.of(Value.class), StructPipe.STATE_DONE);
 		for(Choice choice : new Choice[]{null, Choice.A, Choice.B, Choice.C}){
 			for(int length : new int[]{0, 1, 37, 257}){
@@ -51,10 +51,7 @@ public class FieldVariationCodegenTests{
 				check(generated.readNew(chunk, null), value);
 				var existing = new Value();
 				existing.choice = Choice.C;
-				try(var io = chunk.io()){
-					generated.read(chunk.getDataProvider(), io, existing, null);
-				}
-				check(existing, value);
+				check(readInto(generated, chunk, existing), value);
 			}
 		}
 	}

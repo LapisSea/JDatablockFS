@@ -2,7 +2,6 @@ package com.lapissea.dfs.run;
 
 import com.lapissea.dfs.core.AllocateTicket;
 import com.lapissea.dfs.core.DataProvider;
-import com.lapissea.dfs.io.instancepipe.CheckedPipe;
 import com.lapissea.dfs.io.instancepipe.StandardStructPipe;
 import com.lapissea.dfs.io.instancepipe.StructPipe;
 import com.lapissea.dfs.type.IOInstance;
@@ -15,6 +14,8 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 
+import static com.lapissea.dfs.run.CodegenTestUtils.assertGenerated;
+import static com.lapissea.dfs.run.CodegenTestUtils.readInto;
 import static org.assertj.core.api.Assertions.assertThat;
 
 public class EnumCollectionCodegenTests{
@@ -33,9 +34,8 @@ public class EnumCollectionCodegenTests{
 	
 	@Test
 	public void roundTrip() throws IOException{
-		StructPipe<Collections> pipe      = StandardStructPipe.of(Collections.class, StructPipe.STATE_DONE);
-		var                     unchecked = pipe instanceof CheckedPipe.Standard<Collections> checked? checked.getUncheckedPipe() : pipe;
-		assertThat(unchecked).isInstanceOf(StructPipe.SpecializedImplementation.class);
+		StructPipe<Collections> pipe = StandardStructPipe.of(Collections.class, StructPipe.STATE_DONE);
+		assertGenerated(pipe);
 		for(int count : new int[]{-1, 0, 1, 7, 23, 128}){
 			var value = new Collections();
 			value.trailing = 123456;
@@ -52,10 +52,7 @@ public class EnumCollectionCodegenTests{
 			existing.list = List.of(Choice.E);
 			existing.arrayList = new ArrayList<>(existing.list);
 			existing.array = new Choice[]{Choice.E};
-			try(var io = chunk.io()){
-				pipe.read(chunk.getDataProvider(), io, existing, null);
-			}
-			check(existing, value);
+			check(readInto(pipe, chunk, existing), value);
 		}
 	}
 	
@@ -71,9 +68,8 @@ public class EnumCollectionCodegenTests{
 	
 	@Test
 	public void readConstructorCollections() throws IOException{
-		var pipe      = StandardStructPipe.of(ConstructorCollections.class, StructPipe.STATE_DONE);
-		var unchecked = pipe instanceof CheckedPipe.Standard<ConstructorCollections> checked? checked.getUncheckedPipe() : pipe;
-		assertThat(unchecked).isInstanceOf(StructPipe.SpecializedImplementation.class);
+		var pipe = StandardStructPipe.of(ConstructorCollections.class, StructPipe.STATE_DONE);
+		assertGenerated(pipe);
 		var interpreted = new StandardStructPipe<>(Struct.of(ConstructorCollections.class), StructPipe.STATE_DONE);
 		var chunk       = AllocateTicket.bytes(16).submit(DataProvider.newVerySimpleProvider());
 		for(int count : new int[]{-1, 0, 1, 21, 22, 128}){

@@ -9,6 +9,8 @@ import com.lapissea.dfs.io.RandomIO;
 import com.lapissea.dfs.io.impl.MemoryData;
 import com.lapissea.dfs.io.instancepipe.StandardStructPipe;
 import com.lapissea.dfs.io.instancepipe.StructPipe;
+import com.lapissea.dfs.objects.ChunkPointer;
+import com.lapissea.dfs.objects.Reference;
 import com.lapissea.dfs.objects.collections.IOList;
 import com.lapissea.dfs.objects.collections.IOMap;
 import com.lapissea.dfs.inspect.DBLogConnection;
@@ -26,6 +28,7 @@ import com.lapissea.dfs.type.field.FieldSet;
 import com.lapissea.dfs.type.field.IOField;
 import com.lapissea.dfs.type.field.StoragePool;
 import com.lapissea.dfs.type.field.annotations.IOValue;
+import com.lapissea.dfs.type.field.fields.RefField;
 import com.lapissea.fuzz.FuzzConfig;
 import com.lapissea.fuzz.FuzzingRunner;
 import com.lapissea.fuzz.FuzzingStateEnv;
@@ -47,6 +50,8 @@ import java.io.Serializable;
 import java.io.UncheckedIOException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Type;
+import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -54,6 +59,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Predicate;
 import java.util.random.RandomGenerator;
 
 import static com.lapissea.dfs.logging.Log.trace;
@@ -502,5 +508,40 @@ public final class TestUtils{
 		Assertions.assertThat(read)
 		          .as("retrieved root value not the same").isEqualTo(value)
 		          .as("values should not of same identity").isNotSameAs(value);
+	}
+	
+	/// A walk record that collects the non null chunk pointers held by instances the filter accepts.
+	public static MemoryWalker.PointerRecord collectChunkPointers(Predicate<IOInstance<?>> owner, Collection<ChunkPointer> found){
+		return new MemoryWalker.PointerRecord(){
+			@Override
+			public <T extends IOInstance<T>> int log(Reference instanceReference, T instance, RefField<T, ?> field, Reference valueReference, Holder holder){
+				return MemoryWalker.CONTINUE;
+			}
+			@Override
+			public <T extends IOInstance<T>> int logChunkPointer(Reference instanceReference, T instance, IOField<T, ChunkPointer> field, ChunkPointer value, Holder holder){
+				if(owner.test(instance) && !value.isNull()) found.add(value);
+				return MemoryWalker.CONTINUE;
+			}
+		};
+	}
+	
+	/**
+	 * Writes the value through its pipe into a new chunk and walks it from there, for types the type DB can not
+	 * record as a root.
+	 *
+	 * @return the chunk pointers held by instances the filter accepts
+	 */
+	public static <T extends IOInstance<T>> List<ChunkPointer> walkChunkPointers(Cluster cluster, Class<T> type, T value, Predicate<IOInstance<?>> owner) throws IOException{
+		var chunk = AllocateTicket.bytes(64).submit(cluster);
+		var pipe  = StandardStructPipe.of(type);
+		try(var io = chunk.io()){
+			pipe.write(cluster, io, value);
+		}
+		
+		var found = new ArrayList<ChunkPointer>();
+		var ref   = chunk.getPtr().makeReference();
+		var walk  = new MemoryWalker(cluster, ref.readNew(cluster, pipe, null), ref, pipe, collectChunkPointers(owner, found)).walk();
+		Assertions.assertThat(walk).isEqualTo(MemoryWalker.CONTINUE);
+		return found;
 	}
 }

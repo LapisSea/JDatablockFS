@@ -68,9 +68,10 @@ public class FuzzSequenceTests{
 	}
 	
 	
-	@DataProvider(name = "negativeSeeds")
-	Object[][] negativeSeeds(){
+	@DataProvider(name = "seeds")
+	Object[][] seeds(){
 		return new Object[][]{
+			{5L},
 			{-5L},
 			{-1L},
 			{-129L},
@@ -81,8 +82,8 @@ public class FuzzSequenceTests{
 			};
 	}
 	
-	@Test(dataProvider = "negativeSeeds")
-	void negativeSeedRoundTrip(long seed){
+	@Test(dataProvider = "seeds")
+	void seedRoundTrip(long seed){
 		var original = new FuzzSequence(0, 0, seed, 100);
 		var stick    = original.makeDataStick();
 		var back     = FuzzSequence.fromDataStick(stick);
@@ -120,14 +121,5 @@ public class FuzzSequenceTests{
 	void existingCompactNegativeSeedStick(){
 		assertThat(FuzzSequence.fromDataStick("EREAAPtk"))
 			.isEqualTo(new FuzzSequence(0, 0, -5, 100));
-	}
-	
-	@Test
-	void positiveSeedRoundTripSanity(){
-		var original = new FuzzSequence(0, 0, 5L, 100);
-		var stick    = original.makeDataStick();
-		assertThat(FuzzSequence.fromDataStick(stick))
-			.as("positive seed sanity (stick=%s)", stick)
-			.isEqualTo(original);
 	}
 }

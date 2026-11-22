@@ -16,6 +16,7 @@ import java.util.function.IntFunction;
 import java.util.function.Supplier;
 
 import static com.lapissea.jorth.TestUtils.autoName;
+import static com.lapissea.jorth.TestUtils.generateBytes;
 import static com.lapissea.jorth.TestUtils.generateAndLoadInstance;
 import static com.lapissea.jorth.TestUtils.generateAndLoadInstanceSimple;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -43,16 +44,6 @@ public class JorthCoverageTypeRefTests{
 	}
 	
 	// ------------------------------------------------------------------ helpers
-	
-	/**
-	 * Builds the class file without loading it, so the emitted bytes can be inspected.
-	 */
-	private static byte[] generateBytes(UnsafeConsumer<ClassDefinition, MalformedJorth> generator) throws MalformedJorth{
-		var cd = new ClassDefinition(null);
-		cd.name(ClassName.dotted(autoName()));
-		generator.accept(cd);
-		return cd.getClassFile();
-	}
 	
 	// ------------------------------------------------------------------ MT-22
 	

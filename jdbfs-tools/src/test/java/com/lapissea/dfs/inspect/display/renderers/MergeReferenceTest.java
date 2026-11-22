@@ -1,12 +1,9 @@
 package com.lapissea.dfs.inspect.display.renderers;
 
-import com.lapissea.dfs.core.Cluster;
-import com.lapissea.dfs.inspect.IPC;
 import com.lapissea.dfs.inspect.SessionSetView;
 import com.lapissea.dfs.inspect.display.Col;
 import com.lapissea.dfs.inspect.display.DeviceGC;
 import com.lapissea.dfs.inspect.display.grid.GridCamera;
-import com.lapissea.dfs.inspect.display.grid.GridElementsTest;
 import com.lapissea.dfs.inspect.display.grid.GridScene;
 import com.lapissea.dfs.inspect.display.grid.GridUtils;
 import com.lapissea.dfs.inspect.display.primitives.Geometry;
@@ -14,21 +11,9 @@ import com.lapissea.dfs.inspect.display.primitives.IndexBuilder;
 import com.lapissea.dfs.inspect.display.primitives.Path;
 import com.lapissea.dfs.inspect.display.primitives.VertexBuilder;
 import com.lapissea.dfs.inspect.display.vk.DrawUtilsVK;
-import com.lapissea.dfs.inspect.display.vk.Flags;
 import com.lapissea.dfs.inspect.display.vk.VulkanCore;
 import com.lapissea.dfs.inspect.display.vk.enums.VKPresentMode;
-import com.lapissea.dfs.inspect.display.vk.enums.VkBufferUsageFlag;
-import com.lapissea.dfs.inspect.display.vk.enums.VkFormat;
-import com.lapissea.dfs.inspect.display.vk.enums.VkImageAspectFlag;
-import com.lapissea.dfs.inspect.display.vk.enums.VkImageLayout;
-import com.lapissea.dfs.inspect.display.vk.enums.VkImageUsageFlag;
-import com.lapissea.dfs.inspect.display.vk.enums.VkImageViewType;
-import com.lapissea.dfs.inspect.display.vk.enums.VkMemoryPropertyFlag;
-import com.lapissea.dfs.inspect.display.vk.enums.VkSampleCountFlag;
 import com.lapissea.dfs.inspect.display.vk.wrap.Extent2D;
-import com.lapissea.dfs.inspect.display.vk.wrap.RenderPass;
-import com.lapissea.dfs.io.impl.MemoryData;
-import com.lapissea.dfs.tools.DrawFont;
 import com.lapissea.dfs.tools.DrawUtils.Range;
 import com.lapissea.dfs.tools.DrawUtils.Rect;
 import com.lapissea.iterableplus.Iters;
@@ -60,12 +45,7 @@ import static org.testng.Assert.fail;
  */
 public class MergeReferenceTest{
 	private static final int WIDTH = 900, HEIGHT = 600;
-	private static final PrimitiveBuffer.FontRednerer FONT = new PrimitiveBuffer.FontRednerer(){
-		@Override
-		public boolean canDisplay(char c){ return true; }
-		@Override
-		public DrawFont.Bounds getStringBounds(String text, float scale){ return new DrawFont.Bounds(text.length()*scale/2, scale); }
-	};
+	private static final PrimitiveBuffer.FontRednerer FONT = TestFonts.HALF_WIDTH;
 	
 	/**
 	 * CPU only experiment: capture primitives, enumerate all overlap edges, run the strategies and
@@ -74,7 +54,7 @@ public class MergeReferenceTest{
 	@Test
 	public void referenceSolveReport() throws Exception{
 		var        grid  = new GridUtils.ByteGridSize(16, 4, new Extent2D(WIDTH, HEIGHT));
-		var        frame = frame();
+		var        frame = GpuRenderHarness.valuesFrame();
 		List<Prim> prims = capture(grid, frame);
 		Stats      stats = new Stats();
 		System.out.println("captured primitives: " + prims.size() + ", drawn boxes: " + stats.boxes);
@@ -104,7 +84,7 @@ public class MergeReferenceTest{
 	public void legalLayoutsMatchPixelPerfect() throws Exception{
 		if(!Boolean.getBoolean("bytegrid.gpu")) throw new SkipException("Requires a Vulkan device and desktop session");
 		var        grid  = new GridUtils.ByteGridSize(16, 4, new Extent2D(WIDTH, HEIGHT));
-		var        frame = frame();
+		var        frame = GpuRenderHarness.valuesFrame();
 		List<Prim> prims = capture(grid, frame);
 		Stats      stats = new Stats();
 		long[]     edges = buildEdges(prims, stats);
@@ -121,15 +101,8 @@ public class MergeReferenceTest{
 		try(var core = new VulkanCore("Merge reference", VKPresentMode.IMMEDIATE);
 		    var multi = new MultiRendererBuffer(core);
 		    var gc = new DeviceGC.BatchGC();
-		    var image = core.device.createImage(WIDTH, HEIGHT, VkFormat.R8G8B8A8_UNORM,
-		                                        Flags.of(VkImageUsageFlag.COLOR_ATTACHMENT, VkImageUsageFlag.TRANSFER_SRC),
-		                                        VkSampleCountFlag.N1, 1);
-		    var memory = image.allocateAndBindRequiredMemory(core.physicalDevice, VkMemoryPropertyFlag.DEVICE_LOCAL);
-		    var view = image.createImageView(VkImageViewType.TYPE_2D, image.format, VkImageAspectFlag.COLOR);
-		    var readback = core.device.allocateHostBuffer((long)WIDTH*HEIGHT*4, VkBufferUsageFlag.TRANSFER_DST)){
-			var size       = new Extent2D(WIDTH, HEIGHT);
-			var renderPass = core.getRenderPass(image.format, VkSampleCountFlag.N1, VkImageLayout.TRANSFER_SRC_OPTIMAL, true);
-			var plainToken = multi.upload(new MultiRendererBuffer.RenderResource(), build(grid, frame, false), gc);
+		    var target = new GpuRenderHarness.Target(core, WIDTH, HEIGHT)){
+			var plainToken = multi.upload(new MultiRendererBuffer.RenderResource(), GpuRenderHarness.buildScene(FONT, grid, frame, false), gc);
 			var tokens     = new ArrayList<MultiRendererBuffer.RenderToken>();
 			for(var strategy : strategies.entrySet()){
 				var violations = verify(prims, strategy.getValue(), edges);
@@ -138,17 +111,15 @@ public class MergeReferenceTest{
 				assertEquals(buffer.tokenCount(), strategy.getValue().size(), strategy.getKey() + " redispatch changed set count");
 				tokens.add(multi.upload(new MultiRendererBuffer.RenderResource(), buffer, gc));
 			}
-			try(var framebuffer = renderPass.createFrameBuffer(Map.of(RenderPass.AttachmentSlot.RESULT_IMAGE, view), size)){
-				for(var camera : new GridCamera.View[]{GridCamera.View.IDENTITY, new GridCamera.View(4, -300, -150)}){
-					var plain = GpuRenderHarness.render(core, multi, grid, plainToken, camera, renderPass, framebuffer, size, image, readback, gc);
-					for(int i = 0; i<strategies.size(); i++){
-						var pixels = GpuRenderHarness.render(core, multi, grid, tokens.get(i), camera, renderPass, framebuffer, size, image, readback, gc);
-						var diff   = GpuRenderHarness.diff(plain, pixels);
-						System.out.println(strategies.keySet().toArray()[i] + " at camera " + camera + ": " + (diff == null? "PIXEL IDENTICAL" : diff.pixels() + " pixels differ"));
-						if(diff != null)
-							fail(strategies.keySet().toArray()[i] + " differs at camera " + camera + ", first at (" + diff.firstPixelIndex()%WIDTH + ", " + diff.firstPixelIndex()/WIDTH + ")" +
-							     " strategy=" + diff.firstPixelA() + " plain=" + diff.firstPixelB());
-					}
+			for(var camera : new GridCamera.View[]{GridCamera.View.IDENTITY, new GridCamera.View(4, -300, -150)}){
+				var plain = target.render(core, multi, grid, plainToken, camera, gc);
+				for(int i = 0; i<strategies.size(); i++){
+					var pixels = target.render(core, multi, grid, tokens.get(i), camera, gc);
+					var diff   = GpuRenderHarness.diff(plain, pixels);
+					System.out.println(strategies.keySet().toArray()[i] + " at camera " + camera + ": " + (diff == null? "PIXEL IDENTICAL" : diff.pixels() + " pixels differ"));
+					if(diff != null)
+						fail(strategies.keySet().toArray()[i] + " differs at camera " + camera + ", first at (" + diff.firstPixelIndex()%WIDTH + ", " + diff.firstPixelIndex()/WIDTH + ")" +
+						     " strategy=" + diff.firstPixelA() + " plain=" + diff.firstPixelB());
 				}
 			}
 		}
@@ -513,24 +484,5 @@ public class MergeReferenceTest{
 		scene.build();
 		buffer.tokens();
 		return buffer.tokenCount();
-	}
-	
-	/*
-	 * ============================ gpu harness ============================
-	 */
-	
-	private static SessionSetView.FrameData frame() throws Exception{
-		var cluster = Cluster.emptyMem();
-		for(int i = 0; i<5; i++) cluster.roots().builder("values" + i).withGenerator(GridElementsTest.Values::new).request();
-		// GridScene opens its own providers over the frame contents, so hand it an unclaimed view
-		// instead of the cluster's source (which is owned by the cluster and would be rejected).
-		return new SessionSetView.FrameData(MemoryData.viewOf(cluster.getSource().readAll()), IPC.RangeSet.EMPTY, "");
-	}
-	
-	private static MergingPrimitiveBuffer build(GridUtils.ByteGridSize grid, SessionSetView.FrameData frame, boolean merge) throws Exception{
-		var buffer = new MergingPrimitiveBuffer(FONT, grid, merge);
-		var scene  = new GridScene(buffer, frame, grid);
-		scene.build();
-		return buffer;
 	}
 }

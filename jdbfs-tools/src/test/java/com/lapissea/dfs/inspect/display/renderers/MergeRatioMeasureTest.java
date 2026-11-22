@@ -8,7 +8,6 @@ import com.lapissea.dfs.inspect.display.grid.GridUtils;
 import com.lapissea.dfs.inspect.display.vk.wrap.Extent2D;
 import com.lapissea.dfs.io.impl.MemoryData;
 import com.lapissea.dfs.objects.collections.IOMap;
-import com.lapissea.dfs.tools.DrawFont;
 import com.lapissea.dfs.utils.RawRandom;
 import org.testng.annotations.Test;
 
@@ -18,12 +17,7 @@ import org.testng.annotations.Test;
  * Run with -Dentries=500 for the big map.
  */
 public class MergeRatioMeasureTest{
-	private static final PrimitiveBuffer.FontRednerer FONT = new PrimitiveBuffer.FontRednerer(){
-		@Override
-		public boolean canDisplay(char c)                               { return true; }
-		@Override
-		public DrawFont.Bounds getStringBounds(String text, float scale){ return new DrawFont.Bounds(text.length()*scale/2, scale); }
-	};
+	private static final PrimitiveBuffer.FontRednerer FONT = TestFonts.HALF_WIDTH;
 	
 	@Test
 	public void measureLargeMap() throws Exception{

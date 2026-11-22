@@ -3,13 +3,9 @@ package com.lapissea.dfs.run;
 import com.lapissea.dfs.core.AllocateTicket;
 import com.lapissea.dfs.core.Cluster;
 import com.lapissea.dfs.core.DefragmentManager;
-import com.lapissea.dfs.io.IOHook;
-import com.lapissea.dfs.io.IOInterface;
 import com.lapissea.dfs.io.impl.MemoryData;
 import com.lapissea.dfs.objects.ChunkPointer;
 import com.lapissea.dfs.objects.collections.ContiguousIOList;
-import com.lapissea.dfs.objects.collections.HashIOMap;
-import com.lapissea.dfs.objects.collections.IOMap;
 import com.lapissea.dfs.type.IOInstance;
 import com.lapissea.dfs.type.IOType;
 import com.lapissea.dfs.type.Struct;
@@ -19,12 +15,11 @@ import com.lapissea.dfs.type.field.annotations.IOValue;
 import org.testng.annotations.Test;
 
 import java.io.IOException;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Objects;
-import java.util.stream.LongStream;
 
 import static com.lapissea.dfs.core.DefragmentManager.FreeFoundAction.ERROR;
+import static com.lapissea.dfs.run.HashIOMapTestUtils.alloc;
+import static com.lapissea.dfs.run.HashIOMapTestUtils.open;
 import static com.lapissea.dfs.type.field.annotations.IONullability.Mode.NULLABLE;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -62,10 +57,6 @@ public class HashIOMapReplaceTests{
 		public Box(Object child){ this.child = child; }
 	}
 	
-	private static ChunkPointer alloc(Cluster cluster, long val) throws IOException{
-		return AllocateTicket.bytes(16).withDataPopulated((p, io) -> io.writeInt8(val)).submit(cluster).getPtr();
-	}
-	
 	private static long read(Cluster cluster, ChunkPointer ptr) throws IOException{
 		try(var io = ptr.dereference(cluster).io()){
 			return io.readInt8();
@@ -81,10 +72,6 @@ public class HashIOMapReplaceTests{
 		return (ContiguousIOList<Owner>)struct.make(cluster, AllocateTicket.bytes(64).submit(cluster), IOType.of(ContiguousIOList.class, Owner.class));
 	}
 
-	private static IOMap<Object, Object> open(Cluster cluster) throws IOException{
-		return cluster.roots().<IOMap<Object, Object>>builder(1).withType(IOType.of(HashIOMap.class, Object.class, Object.class)).request();
-	}
-	
 	@Test
 	public void replacingOwnerWithPlainValueReleasesChunk() throws IOException{
 		var cluster = Cluster.emptyMem();
@@ -238,26 +225,12 @@ public class HashIOMapReplaceTests{
 		cluster.scanGarbage(ERROR);
 	}
 	
-	private static final class WriteLog implements IOHook{
-		boolean armed;
-		final List<byte[]> snapshots = new ArrayList<>();
-		
-		@Override
-		public void writeEvent(IOInterface data, LongStream changeIds) throws IOException{
-			if(!armed) return;
-			var snapshot = data.readAll();
-			// A commit applies its writes then its shrink as separate events, the WAL makes them one crash point
-			if(!snapshots.isEmpty() && snapshot.length<snapshots.getLast().length) snapshots.removeLast();
-			snapshots.add(snapshot);
-		}
-	}
-	
 	/**
 	 * Every write boundary must hold the old value with its chunk intact, or the new value
 	 */
 	@Test
 	public void replaceIsCrashConsistent() throws IOException{
-		var log     = new WriteLog();
+		var log     = new HashIOMapTestUtils.WriteLog();
 		var cluster = Cluster.init(MemoryData.builder().withOnWrite(log).build());
 		var map     = open(cluster);
 		

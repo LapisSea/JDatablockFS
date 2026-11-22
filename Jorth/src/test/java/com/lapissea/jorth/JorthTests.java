@@ -258,19 +258,16 @@ public class JorthTests{
 	}
 	
 	@Test
-	void comparisonTest() throws Exception{
-		
+	void stringEqualityWithNull() throws Exception{
 		var cls = generateAndLoadInstanceSimple(autoName(), classDefinition -> {
-			for(var typ : List.of(GenericType.STRING, GenericType.INT)){
-				var fn = classDefinition.function("compare")
-				                        .staticAcc()
-				                        .arg(typ, "arg1").arg(typ, "arg2")
-				                        .returns(boolean.class);
-				fn.body()
-				  .get("arg1")
-				  .get("arg2")
-				  .equalityOp();
-			}
+			classDefinition.function("compare")
+			               .staticAcc()
+			               .arg(GenericType.STRING, "arg1").arg(GenericType.STRING, "arg2")
+			               .returns(boolean.class)
+			               .body()
+			               .get("arg1")
+			               .get("arg2")
+			               .equalityOp();
 		});
 		var testStr = cls.getMethod("compare", String.class, String.class);
 		UnsafeBiPredicate<String, String, ReflectiveOperationException> testStrFn = (a, b) -> {
@@ -284,15 +281,6 @@ public class JorthTests{
 		assertThat(testStrFn.test(null, "1")).isFalse();
 		assertThat(testStrFn.test("0", null)).isFalse();
 		assertThat(testStrFn.test(null, null)).isTrue();
-		
-		var test = cls.getMethod("compare", int.class, int.class);
-		UnsafeBiPredicate<Integer, Integer, ReflectiveOperationException> testFn = (a, b) -> {
-			var res = test.invoke(null, a, b);
-			assertThat(res).as("Compare should return boolean").isInstanceOf(Boolean.class);
-			return (boolean)res;
-		};
-		assertThat(testFn.test(11, 10)).isFalse();
-		assertThat(testFn.test(10, 10)).isTrue();
 	}
 	
 	@Test
@@ -368,31 +356,7 @@ public class JorthTests{
 		assertThat(list).containsExactly("start", "lmao", "end");
 	}
 	
-	@DataProvider
-	Object[][] equalityTypes(){
-		return new Object[][]{
-			{Object.class, new Object(), new Object(), false},
-			{Object.class, "same", "same", true},
-			{int.class, 1, 2, false},
-			{int.class, 42, 42, true},
-			{long.class, 1L, 2L, false},
-			{long.class, 999L, 999L, true},
-			{float.class, 1.0f, 2.0f, false},
-			{float.class, 3.14f, 3.14f, true},
-			{double.class, 1.0, 2.0, false},
-			{double.class, 2.718, 2.718, true},
-			{boolean.class, true, false, false},
-			{boolean.class, true, true, true},
-			{char.class, 'a', 'b', false},
-			{char.class, 'x', 'x', true},
-			{byte.class, (byte)1, (byte)2, false},
-			{byte.class, (byte)7, (byte)7, true},
-			{short.class, (short)1, (short)2, false},
-			{short.class, (short)10, (short)10, true},
-			};
-	}
-	
-	@Test(dataProvider = "equalityTypes")
+	@Test(dataProvider = "equalityRows", dataProviderClass = TestUtils.class)
 	void ifEqualsBranch(Class<?> type, Object arg1, Object arg2, boolean expectedEqual) throws Exception{
 		var name = autoName();
 		var cls = generateAndLoadInstanceSimple(name, cd -> {
@@ -417,7 +381,7 @@ public class JorthTests{
 		assertThat(generated).isEqualTo(expected);
 	}
 	
-	@Test(dataProvider = "equalityTypes")
+	@Test(dataProvider = "equalityRows", dataProviderClass = TestUtils.class)
 	void ifNotEqualsBranch(Class<?> type, Object arg1, Object arg2, boolean expectedEqual) throws Exception{
 		var name = autoName();
 		var cls = generateAndLoadInstanceSimple(name, cd -> {
@@ -442,7 +406,7 @@ public class JorthTests{
 		assertThat(generated).isEqualTo(expected);
 	}
 	
-	@Test(dataProvider = "equalityTypes")
+	@Test(dataProvider = "equalityRows", dataProviderClass = TestUtils.class)
 	void ifEqualsElseBranch(Class<?> type, Object arg1, Object arg2, boolean expectedEqual) throws Exception{
 		var name = autoName();
 		var cls = generateAndLoadInstanceSimple(name, cd -> {
@@ -1343,16 +1307,6 @@ public class JorthTests{
 		assertThat(inst.apply(69)).isEqualTo(name + " 69");
 	}
 	@Test(dependsOnMethods = "simpleInterface")
-	void incrementInt() throws Exception{
-		var inst = generateInterface(autoName(), INT_UNARY_OPERATOR, cb -> {
-			cb.get("num")
-			  .add(2);
-		});
-		
-		assertThat(inst.applyAsInt(10)).isEqualTo(12);
-		assertThat(inst.applyAsInt(-2)).isEqualTo(0);
-	}
-	@Test(dependsOnMethods = "simpleInterface")
 	void incrementDouble() throws Exception{
 		var name = autoName();
 		var cls = generateAndLoadInstance(name, cd -> {
@@ -1371,7 +1325,7 @@ public class JorthTests{
 		assertThat(inst.applyAsDouble(-2)).isEqualTo(0.125);
 	}
 	
-	@Test(dependsOnMethods = "incrementInt")
+	@Test(dependsOnMethods = "simpleInterface")
 	void variables() throws Exception{
 		var name = autoName();
 		var cls = generateAndLoadInstance(name, cd -> {
@@ -1430,13 +1384,6 @@ public class JorthTests{
 		});
 		assertThat(inst.applyAsInt(7)).isEqualTo(7&5);
 		assertThat(inst.applyAsInt(-2)).isEqualTo(-2&5);
-	}
-	
-	@Test(dependsOnMethods = "simpleInterface")
-	void nullVal() throws Exception{
-		var    inst = generateInterface(autoName(), STRING_SUPPLIER, cb -> cb.nullVal(String.class));
-		String res  = inst.get();
-		assertThat(res).isNull();
 	}
 	
 	@Test(dependsOnMethods = "simpleInterface", expectedExceptions = MissingLocalField.class)
