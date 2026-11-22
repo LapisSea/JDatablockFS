@@ -1,13 +1,10 @@
-package com.lapissea.dfs.run.repro;
+package com.lapissea.fuzz;
 
-import com.lapissea.fuzz.FuzzSequence;
-import com.lapissea.fuzz.FuzzSequenceSource;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 
 import java.util.ArrayList;
 
-import static org.assertj.core.api.Assertions.assertThat;
 import static org.testng.Assert.assertEquals;
 
 public class FuzzSequenceTests{
@@ -67,7 +64,6 @@ public class FuzzSequenceTests{
 		}
 	}
 	
-	
 	@DataProvider(name = "seeds")
 	Object[][] seeds(){
 		return new Object[][]{
@@ -87,12 +83,8 @@ public class FuzzSequenceTests{
 		var original = new FuzzSequence(0, 0, seed, 100);
 		var stick    = original.makeDataStick();
 		var back     = FuzzSequence.fromDataStick(stick);
-		assertThat(back.seed())
-			.as("round-tripped seed (original=%d, stick=%s)", seed, stick)
-			.isEqualTo(seed);
-		assertThat(back)
-			.as("full sequence round trip (stick=%s)", stick)
-			.isEqualTo(original);
+		assertEquals(back.seed(), seed, "round-tripped seed (original=" + seed + ", stick=" + stick + ")");
+		assertEquals(back, original, "full sequence round trip (stick=" + stick + ")");
 	}
 	
 	@DataProvider(name = "signedBoundaries")
@@ -114,12 +106,11 @@ public class FuzzSequenceTests{
 	@Test(dataProvider = "signedBoundaries")
 	void signedBoundaryRoundTrip(long value){
 		var original = new FuzzSequence(Long.MAX_VALUE - Integer.MAX_VALUE, value, value, Integer.MAX_VALUE);
-		assertThat(FuzzSequence.fromDataStick(original.makeDataStick())).isEqualTo(original);
+		assertEquals(FuzzSequence.fromDataStick(original.makeDataStick()), original);
 	}
 	
 	@Test
 	void existingCompactNegativeSeedStick(){
-		assertThat(FuzzSequence.fromDataStick("EREAAPtk"))
-			.isEqualTo(new FuzzSequence(0, 0, -5, 100));
+		assertEquals(FuzzSequence.fromDataStick("EREAAPtk"), new FuzzSequence(0, 0, -5, 100));
 	}
 }

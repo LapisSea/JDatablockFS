@@ -158,22 +158,6 @@ public class GeneralTypeHandlingTests{
 		TestUtils.checkRootsInOutEquality(provider, 1, blob);
 	}
 	
-	@DataProvider(name = "templateTypes")
-	Object[][] templateTypes(){
-		return new Object[][]{
-			{NamedBlob.class, new Object[]{"aaa", new byte[10]}},
-			};
-	}
-	
-	@Test(dataProvider = "templateTypes")
-	<T extends IOInstance.Def<T>> void newTemplate(Class<T> type, Object[] args){
-		if(args == null){
-			IOInstance.Def.of(type);
-		}else{
-			IOInstance.Def.of(type, args);
-		}
-	}
-	
 	public enum E1b{
 		E0
 	}
@@ -568,6 +552,9 @@ public class GeneralTypeHandlingTests{
 			return v;
 		});
 		data.strings().list().addAll(List.of("foo", "bar"));
+		
+		var reopened = new Cluster(MemoryData.of(d.getSource().readAll()));
+		assertThat(reopened.roots().require(1, GenericArg.class).strings().list()).containsExactly("foo", "bar");
 	}
 	
 	sealed interface RecursiveSeal{

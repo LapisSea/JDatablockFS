@@ -4,9 +4,13 @@ import org.testng.annotations.Test;
 
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
+import java.lang.reflect.InvocationTargetException;
+import java.math.BigDecimal;
+import java.math.MathContext;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -27,6 +31,49 @@ public class FuzzProgressLoggingTest{
 	}
 	private static LogMessage.State lastState(List<LogMessage> messages){
 		return messages.stream().filter(LogMessage.State.class::isInstance).map(LogMessage.State.class::cast).reduce((a, b) -> b).orElseThrow();
+	}
+	
+	// makeLogState takes explicit instants, so elapsed time is exact without waiting
+	private static LogMessage.State logState(long count, BigDecimal progress) throws Exception{
+		var instance = new FuzzProgress(new FuzzConfig(), CompletableFuture.completedFuture(Long.MAX_VALUE));
+		instance.reportSteps(Math.toIntExact(count), 1_000_000_000L);
+		
+		var method = FuzzProgress.class.getDeclaredMethod(
+			"makeLogState", Instant.class, Instant.class, boolean.class, long.class, BigDecimal.class);
+		method.setAccessible(true);
+		try{
+			return (LogMessage.State)method.invoke(instance, Instant.EPOCH.plusSeconds(2000), Instant.EPOCH, true, count, progress);
+		}catch(InvocationTargetException e){
+			if(e.getCause() instanceof Exception cause) throw cause;
+			throw e;
+		}
+	}
+	
+	@Test
+	public void representableEstimatesAreReported() throws Exception{
+		var state = logState(500, new BigDecimal("0.05"));
+		assertEquals(state.estimatedTotalTime(), Optional.of(Duration.ofSeconds(40_000)));
+		assertEquals(state.estimatedTimeRemaining(), Optional.of(Duration.ofSeconds(38_000)));
+	}
+	
+	@Test
+	public void oversizedEstimatesAreUnavailable() throws Exception{
+		var progress = BigDecimal.valueOf(500).divide(BigDecimal.valueOf(Long.MAX_VALUE), MathContext.DECIMAL128);
+		var state    = logState(500, progress);
+		assertEquals(state.estimatedTotalTime(), Optional.empty());
+		assertEquals(state.estimatedTimeRemaining(), Optional.empty());
+		assertEquals(state.progress(), progress.doubleValue());
+		assertEquals(state.elapsed(), Duration.ofSeconds(2000));
+		assertEquals(state.nanosecondsPerOp(), OptionalDouble.of(2_000_000));
+		assertTrue(state.hasFail());
+	}
+	
+	@Test
+	public void unknownProgressStillReportsOperationTiming() throws Exception{
+		var state = logState(500, BigDecimal.ZERO);
+		assertEquals(state.estimatedTotalTime(), Optional.empty());
+		assertEquals(state.estimatedTimeRemaining(), Optional.empty());
+		assertEquals(state.nanosecondsPerOp(), OptionalDouble.of(2_000_000));
 	}
 	
 	@Test

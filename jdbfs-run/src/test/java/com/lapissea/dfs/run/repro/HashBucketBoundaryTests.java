@@ -13,18 +13,8 @@ import java.io.IOException;
 
 public class HashBucketBoundaryTests{
 	
+	// Mixes to Integer.MIN_VALUE, checked against production in HashCommonsTests
 	private static final int MIN_HASH_KEY = 0x7EC69360;
-	
-	private static int mixMurmur32(int z){
-		z = (z^(z >>> 16))*0x85ebca6b;
-		z = (z^(z >>> 13))*0xc2b2ae35;
-		return z^(z >>> 16);
-	}
-	
-	@Test
-	public void keyHashesToMinimumInteger(){
-		Assert.assertEquals(mixMurmur32(MIN_HASH_KEY), Integer.MIN_VALUE);
-	}
 	
 	@Test
 	public void mapStoresMinimumHashAfterGrowth() throws IOException{

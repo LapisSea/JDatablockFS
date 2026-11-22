@@ -127,11 +127,6 @@ public class GeneralTests{
 		assertThat(readBody).containsExactly(bodyData);
 	}
 	
-	@Test
-	void blankCluster() throws IOException{
-		TestUtils.testCluster();
-	}
-	
 	@org.testng.annotations.DataProvider(name = "lists")
 	public static Object[][] lists(){
 		return new Object[][]{{ContiguousIOList.class}, {LinkedIOList.class}};

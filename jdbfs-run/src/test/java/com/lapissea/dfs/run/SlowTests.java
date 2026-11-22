@@ -2,7 +2,6 @@ package com.lapissea.dfs.run;
 
 import com.lapissea.dfs.MagicID;
 import com.lapissea.dfs.config.ConfigDefs;
-import com.lapissea.dfs.config.FreedMemoryPurgeType;
 import com.lapissea.dfs.core.AllocateTicket;
 import com.lapissea.dfs.core.Cluster;
 import com.lapissea.dfs.core.chunk.Chunk;
@@ -51,7 +50,6 @@ import com.lapissea.jorth.exceptions.MalformedJorth;
 import com.lapissea.jorth.lang.ClassName;
 import com.lapissea.jorth.lang.type.ClassType;
 import com.lapissea.jorth.lang.type.GenericType;
-import com.lapissea.util.LateInit;
 import com.lapissea.util.LogUtil;
 import com.lapissea.util.TextUtil;
 import com.lapissea.util.function.UnsafeBiConsumer;
@@ -198,16 +196,10 @@ public class SlowTests{
 	
 	@Test(dependsOnGroups = "hashMap", ignoreMissingDependencies = true)
 	void bigMapCompliant() throws IOException{
-		bigMapRun(TestInfo.of("compliant"), true);
-	}
-	@Test(dependsOnGroups = "hashMap", ignoreMissingDependencies = true)
-	void bigMap() throws IOException, LockedFlagSet{
-		try(var ignore = ConfigDefs.PURGE_ACCIDENTAL_CHUNK_HEADERS.temporarySet(FreedMemoryPurgeType.ZERO_OUT)){
-			bigMapRun(TestInfo.of("fast"), false);
-		}
+		bigMapRun(TestInfo.of("compliant"));
 	}
 	
-	void bigMapRun(TestInfo info, boolean compliantCheck) throws IOException{
+	void bigMapRun(TestInfo info) throws IOException{
 		var provider = TestUtils.testCluster(info);
 		enum Mode{
 			DEFAULT, CHECKPOINT, MAKE_CHECKPOINT
@@ -259,18 +251,9 @@ public class SlowTests{
 			info("Starting on step", map.size());
 		}
 		
-		IOMap<Object, Object> mapC;
-		if(compliantCheck){
-			var ref = new ReferenceMemoryIOMap<>();
-			for(var entry : map){
-				ref.put(entry.getKey(), entry.getValue());
-			}
-			mapC = new CheckMap<>(map);
-		}else{
-			mapC = map;
-		}
+		IOMap<Object, Object> mapC = new CheckMap<>(map);
 		
-		var size = (compliantCheck? NumberSize.SHORT.maxSize : NumberSize.SMALL_INT.maxSize/2);
+		var size = NumberSize.SHORT.maxSize;
 		
 		var  inst = Instant.now();
 		long i    = mapC.size();

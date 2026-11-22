@@ -40,41 +40,10 @@ import static org.testng.Assert.fail;
  * one is also drawn earlier. A naive O(edges) verifier over all overlapping pairs checks this, so a
  * wrong solver can not fool the experiment. Legal layouts are rendered on the GPU (opt-in,
  * -Dbytegrid.gpu=true) and compared pixel-perfect against the unmerged ground truth.
- * If a strategy beats the production set count with a legal layout, the production merge is leaving
- * merging opportunities on the table.
  */
 public class MergeReferenceTest{
 	private static final int WIDTH = 900, HEIGHT = 600;
 	private static final PrimitiveBuffer.FontRednerer FONT = TestFonts.HALF_WIDTH;
-	
-	/**
-	 * CPU only experiment: capture primitives, enumerate all overlap edges, run the strategies and
-	 * report verified set counts against the production count.
-	 */
-	@Test
-	public void referenceSolveReport() throws Exception{
-		var        grid  = new GridUtils.ByteGridSize(16, 4, new Extent2D(WIDTH, HEIGHT));
-		var        frame = GpuRenderHarness.valuesFrame();
-		List<Prim> prims = capture(grid, frame);
-		Stats      stats = new Stats();
-		System.out.println("captured primitives: " + prims.size() + ", drawn boxes: " + stats.boxes);
-		long[] edges = buildEdges(prims, stats);
-		System.out.println("overlap edges: " + edges.length + ", rect pair tests: " + stats.rectTests);
-		
-		int production = productionSetCount(grid, frame);
-		System.out.println("production merge sets: " + production);
-		
-		Map<String, List<List<Prim>>> strategies = new LinkedHashMap<>();
-		strategies.put("dispatchRuns (oracle)", dispatchRuns(prims));
-		strategies.put("classGrouped", classGrouped(prims));
-		strategies.put("topoStickyDispatch", topoSticky(prims, edges, false));
-		strategies.put("topoStickyBulk", topoSticky(prims, edges, true));
-		for(var e : strategies.entrySet()){
-			var violations = verify(prims, e.getValue(), edges);
-			System.out.println(e.getKey() + ": " + e.getValue().size() + " sets -> "
-			                   + (violations.isEmpty()? "LEGAL" : "ILLEGAL (" + violations.size() + " violations): " + violations.stream().limit(5).toList()));
-		}
-	}
 	
 	/**
 	 * GPU oracle: every legal layout must render pixel identical to the unmerged scene.
@@ -323,13 +292,6 @@ public class MergeReferenceTest{
 		return res;
 	}
 	
-	private static boolean overlap(List<Rect> a, List<Rect> b){
-		for(Rect r : a)
-			for(Rect o : b)
-				if(r.overlaps(o)) return true;
-		return false;
-	}
-	
 	/*
 	 * ============================ naive verifier ============================
 	 */
@@ -476,13 +438,5 @@ public class MergeReferenceTest{
 			});
 		}
 		return out;
-	}
-	
-	private static int productionSetCount(GridUtils.ByteGridSize grid, SessionSetView.FrameData frame) throws Exception{
-		var buffer = new MergingPrimitiveBuffer(FONT, grid, true);
-		var scene  = new GridScene(buffer, frame, grid);
-		scene.build();
-		buffer.tokens();
-		return buffer.tokenCount();
 	}
 }

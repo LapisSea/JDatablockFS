@@ -1,7 +1,5 @@
-package com.lapissea.dfs.run.repro;
+package com.lapissea.fuzz;
 
-import com.lapissea.fuzz.RNGEnum;
-import com.lapissea.fuzz.RNGType;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 
@@ -91,7 +89,6 @@ public class FuzzSelectionTests{
 			assertThrows(IllegalArgumentException.class, () -> picker(types, value));
 		}
 	}
-	
 	
 	private interface Element{ }
 	

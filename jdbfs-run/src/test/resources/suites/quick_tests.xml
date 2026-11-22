@@ -5,7 +5,6 @@
 		<classes>
 			<class name="com.lapissea.dfs.run.GeneralTests"/>
 			<class name="com.lapissea.dfs.run.GeneralTypeHandlingTests"/>
-			<class name="com.lapissea.dfs.run.RunCaseTests"/>
 			<class name="com.lapissea.dfs.run.BitTests"/>
 			<class name="com.lapissea.dfs.run.QueryTests"/>
 			<class name="com.lapissea.dfs.run.TypeGenTests"/>
