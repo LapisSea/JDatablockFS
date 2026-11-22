@@ -1,0 +1,12 @@
+<component name="ProjectRunConfigurationManager">
+  <configuration default="false" name="ByteGridStress" type="Application" factoryName="Application">
+    <option name="MAIN_CLASS_NAME" value="com.lapissea.dfs.inspect.ByteGridStress" />
+    <module name="jdbfs-tools" />
+    <option name="PROGRAM_PARAMETERS" value="4" />
+    <option name="VM_PARAMETERS" value="-ea --enable-native-access=ALL-UNNAMED,JDatablockFS.tools,org.lwjgl,org.lwjgl.glfw,org.lwjgl.vulkan,org.lwjgl.shaderc,org.lwjgl.stb" />
+    <option name="WORKING_DIRECTORY" value="$PROJECT_DIR$/runDir/main" />
+    <method v="2">
+      <option name="Make" enabled="true" />
+    </method>
+  </configuration>
+</component>
