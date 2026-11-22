@@ -13,10 +13,7 @@ import com.lapissea.dfs.inspect.display.grid.GridScene;
 import com.lapissea.dfs.inspect.display.grid.GridUtils;
 import com.lapissea.dfs.inspect.display.grid.RangeMessageSpace;
 import com.lapissea.dfs.inspect.display.imgui.Panels;
-import com.lapissea.dfs.inspect.display.primitives.Geometry;
-import com.lapissea.dfs.inspect.display.primitives.IndexBuilder;
 import com.lapissea.dfs.inspect.display.primitives.Path;
-import com.lapissea.dfs.inspect.display.primitives.VertexBuilder;
 import com.lapissea.dfs.inspect.display.renderers.CountingPrimitiveBuffer;
 import com.lapissea.dfs.inspect.display.renderers.CutoffPrimitiveBuffer;
 import com.lapissea.dfs.inspect.display.renderers.MergingPrimitiveBuffer;
@@ -24,7 +21,6 @@ import com.lapissea.dfs.inspect.display.renderers.MsdfFontRender;
 import com.lapissea.dfs.inspect.display.renderers.MultiRendererBuffer;
 import com.lapissea.dfs.inspect.display.renderers.PrimitiveBuffer;
 import com.lapissea.dfs.inspect.display.vk.CommandBuffer;
-import com.lapissea.dfs.inspect.display.vk.DrawUtilsVK;
 import com.lapissea.dfs.inspect.display.vk.VulkanCore;
 import com.lapissea.dfs.inspect.display.vk.wrap.Extent2D;
 import com.lapissea.dfs.io.content.ContentReader;
@@ -40,12 +36,8 @@ import imgui.type.ImBoolean;
 import org.joml.Vector2f;
 
 import java.io.IOException;
-import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
@@ -65,30 +57,9 @@ public class ByteGridComponent extends BackbufferComponent{
 		}
 	}
 	
-	private static final class LiftedCard{
-		final GridScene.StructCard               card;
-		final MultiRendererBuffer.RenderResource resource;
-		final MultiRendererBuffer.RenderToken    token;
-		float rise, targetRise;
-		GridScene.StructKey under;
-		float               y;
-		float               direction = 1;
-		LiftedCard(GridScene.StructCard card, MultiRendererBuffer.RenderResource resource, MultiRendererBuffer.RenderToken token){
-			this.card = card;
-			this.resource = resource;
-			this.token = token;
-		}
-	}
+	private final HoverCards hoverCards;
 	
-	private static final float CARD_STEP_CELLS = 0.5F;
-	private static final float CARD_EASE_SPEED = 18;
-	
-	private final Map<GridScene.StructKey, LiftedCard> liftedCards = new HashMap<>();
-	
-	private Object                     liftedSceneId;
-	private long                       lastCardTick;
-	private long                       cardStackByte = -1;
-	private List<GridScene.StructCard> cardStack     = List.of();
+	private static final float MIN_CARD_BYTE_PIXELS = 10;
 	
 	private       SceneGpu                        shownGpu;
 	private       MultiRendererBuffer.RenderToken staticGpuCall;
@@ -145,6 +116,7 @@ public class ByteGridComponent extends BackbufferComponent{
 		clearColor.set(0.4, 0.4, 0.4, 1);
 		
 		renderer = new MultiRendererBuffer(core);
+		hoverCards = new HoverCards(renderer, uploadGuard, () -> unloaded);
 	}
 	
 	private record BuiltScene(GridScene scene, SceneGpu gpu){
@@ -543,7 +515,7 @@ public class ByteGridComponent extends BackbufferComponent{
 		
 		var  cameraView = camera.view();
 		long p          = mouseOver()? cameraView.byteIndex(scene.gridSize, mouseX(), mouseY(), scene.frameData.contents().getIOSize()) : -1;
-		if(p<0) renderCards(deviceGC, scene, -1);
+		if(p<0) hoverCards.render(deviceGC, scene, -1, merge.get(), dynamicTokens);
 		if(p>=0){
 			var hoverRange = Range.fromSize(p, 1);
 			var msgs       = scene.messages.collect(p);
@@ -553,11 +525,14 @@ public class ByteGridComponent extends BackbufferComponent{
 				uiSettings.hoveredErrors.addAll(errors);
 				uiSettings.errorsOpen.set(true);
 			}
+			
 			GridPresentation.renderHoverFills(dynamicTokens, scene.gridSize, msgs, scene.frameData.contents().getIOSize());
 			scene.renderHover(dynamicTokens, p, cameraView.scale());
-			float topLift = renderCards(deviceGC, scene, p);
 			
-			if(cardStack.isEmpty()){
+			boolean cards   = uiSettings.hoverCards.get() && scene.gridSize.byteSize()*cameraView.scale()>=MIN_CARD_BYTE_PIXELS;
+			float   topLift = hoverCards.render(deviceGC, scene, cards? p : -1, merge.get(), dynamicTokens);
+			
+			if(!hoverCards.isShowing()){
 				for(int i = msgs.size() - 1; i>=0; i--){
 					var message = msgs.get(i);
 					switch(message.hoverEffect()){
@@ -623,162 +598,6 @@ public class ByteGridComponent extends BackbufferComponent{
 		return scene.gridSize;
 	}
 	
-	private float renderCards(DeviceGC deviceGC, GridScene scene, long byteIndex) throws VulkanCodeException{
-		if(liftedSceneId != scene.id){
-			for(var lifted : liftedCards.values()){
-				deviceGC.destroyLater(lifted.resource);
-			}
-			
-			liftedCards.clear();
-			liftedSceneId = scene.id;
-			cardStackByte = -1;
-			cardStack = List.of();
-		}
-		if(!uiSettings.hoverCards.get()) byteIndex = -1;
-		if(byteIndex != cardStackByte){
-			cardStackByte = byteIndex;
-			var stack = byteIndex<0? List.<GridScene.StructCard>of() : scene.cardStack(byteIndex);
-			cardStack = stack.size()<2? List.of() : stack;
-		}
-		
-		long  now  = System.nanoTime();
-		float dt   = lastCardTick == 0? 0 : Math.min(0.1F, (now - lastCardTick)/1e9F);
-		float ease = 1 - (float)Math.exp(-dt*CARD_EASE_SPEED);
-		lastCardTick = now;
-		
-		var grid = scene.gridSize;
-		
-		float direction = stackDirection(grid);
-		for(var lifted : liftedCards.values()) lifted.targetRise = 0;
-		for(int i = 1; i<cardStack.size(); i++){
-			var card   = cardStack.get(i);
-			var lifted = liftedCards.get(card.key());
-			if(lifted == null) liftedCards.put(card.key(), lifted = uploadCard(deviceGC, scene, card));
-			
-			lifted.targetRise = 1;
-			lifted.direction = direction;
-			lifted.under = i>=2? cardStack.get(i - 1).key() : null;
-		}
-		
-		if(!cardStack.isEmpty()) renderCardHole(grid, cardStack.get(0), cardStack.get(1), 0);
-		
-		float step = CARD_STEP_CELLS*grid.byteSize();
-		
-		var order = new ArrayList<>(liftedCards.values());
-		order.sort(Comparator.comparingInt(l -> l.card.depth()));
-		
-		float top = 0;
-		
-		for(var lifted : order){
-			lifted.rise += (lifted.targetRise - lifted.rise)*ease;
-		}
-		
-		for(var lifted : order){
-			if(lifted.targetRise != 0 || lifted.rise>=0.01F) continue;
-			
-			boolean carries = false;
-			for(var other : liftedCards.values()) carries |= lifted.card.key().equals(other.under);
-			if(carries) continue;
-			
-			liftedCards.remove(lifted.card.key());
-			deviceGC.destroyLater(lifted.resource);
-		}
-		
-		for(var lifted : order){
-			if(!liftedCards.containsKey(lifted.card.key())) continue;
-			
-			var   under  = lifted.under == null? null : liftedCards.get(lifted.under);
-			float underY = under == null? 0 : under.y;
-			float y      = lifted.y = underY - lifted.direction*lifted.rise*step;
-			
-			var shadow = new Geometry.IndexedMesh(new VertexBuilder(), new IndexBuilder());
-			var shade  = Col.BLACK.a(0.4F*lifted.rise);
-			
-			for(var range : lifted.card.ranges()){
-				DrawUtilsVK.fillByteRange(grid, shadow, shade, range);
-			}
-			
-			var sxy = shadow.verts().getXy();
-			for(int i = 0, n = shadow.verts().size(); i<n; i++){
-				sxy[i*2 + 1] += underY;
-			}
-			
-			dynamicTokens.renderMesh(shadow);
-			dynamicTokens.renderReady(lifted.token.offset(0, y));
-			
-			int level = cardStack.indexOf(lifted.card);
-			if(level != -1 && level + 1<cardStack.size()){
-				renderCardHole(grid, lifted.card, cardStack.get(level + 1), y);
-			}
-			
-			float progress = Math.clamp(lifted.rise, 0, 1);
-			var   edge     = lifted.card.color().mix(Col.WHITE, 0.4F).a(progress*progress);
-			
-			for(var range : lifted.card.ranges()){
-				outlineByteRange(grid, edge, range, grid.byteSize()/10, new Vector2f(0, y));
-			}
-			
-			if(lifted.targetRise>0) top = y;
-		}
-		return top;
-	}
-	
-	private float stackDirection(GridUtils.ByteGridSize grid){
-		for(int i = 1; i<cardStack.size(); i++){
-			long firstRow = Long.MAX_VALUE;
-			for(var range : cardStack.get(i).ranges()){
-				firstRow = Math.min(firstRow, range.from()/grid.bytesPerRow());
-			}
-			
-			if(firstRow - i*CARD_STEP_CELLS<0) return -1;
-		}
-		
-		return 1;
-	}
-	
-	private void renderCardHole(GridUtils.ByteGridSize grid, GridScene.StructCard owner, GridScene.StructCard child, float y){
-		var mesh = new Geometry.IndexedMesh(new VertexBuilder(), new IndexBuilder());
-		var fill = cardFill(owner);
-		
-		for(var range : child.ranges()){
-			DrawUtilsVK.fillByteRange(grid, mesh, fill, range);
-		}
-		
-		var xy = mesh.verts().getXy();
-		for(int i = 0, n = mesh.verts().size(); i<n; i++){
-			xy[i*2 + 1] += y;
-		}
-		
-		dynamicTokens.renderMesh(mesh);
-	}
-	
-	private static Col cardFill(GridScene.StructCard card){
-		return new Col(0.09F, 0.10F, 0.14F, 1).mix(card.color().a(1), 0.3F).a(1);
-	}
-	
-	private LiftedCard uploadCard(DeviceGC deviceGC, GridScene scene, GridScene.StructCard card) throws VulkanCodeException{
-		var grid    = scene.gridSize;
-		var builder = new MultiRendererBuffer.TokenBuilder(renderer.getFontRender(), grid);
-		
-		var base = new Geometry.IndexedMesh(new VertexBuilder(), new IndexBuilder());
-		for(var range : card.ranges()){
-			DrawUtilsVK.fillByteRange(grid, base, cardFill(card), range);
-		}
-		
-		builder.renderMesh(base);
-		addWithInline(builder, card);
-		
-		var resource = new MultiRendererBuffer.RenderResource();
-		return new LiftedCard(card, resource, renderer.upload(resource, builder, deviceGC));
-	}
-	
-	private static void addWithInline(MultiRendererBuffer.TokenBuilder builder, GridScene.StructCard card){
-		builder.addAll(card.content());
-		for(var child : card.inline()){
-			addWithInline(builder, child);
-		}
-	}
-	
 	private void outlineByteRange(GridUtils.ByteGridSize gridSize, Col color, Range range, float lineWidth){
 		outlineByteRange(gridSize, color, range, lineWidth, new Vector2f());
 	}
@@ -823,15 +642,11 @@ public class ByteGridComponent extends BackbufferComponent{
 				if(pendingGpu != null) pendingGpu.destroyUnshown();
 				pendingGpu = null;
 			}
+			hoverCards.unload();
 		}
 		
 		if(shownGpu != null) shownGpu.resource.destroy();
 		shownGpu = null;
-		for(var lifted : liftedCards.values()){
-			lifted.resource.destroy();
-		}
-		
-		liftedCards.clear();
 		dynamicRes.destroy();
 		renderer.destroy();
 		shownSceneId = null;

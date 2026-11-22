@@ -327,6 +327,20 @@ public class MultiRendererBuffer implements VulkanResource{
 		return new RenderToken(rTokens);
 	}
 	
+	/// Records the strings that are otherwise recorded on their first draw, so a token made off the render thread costs it nothing to show
+	public void recordStrings(RenderToken token, DeviceGC deviceGC) throws VulkanCodeException{
+		for(var draw : token.data){
+			switch(draw.token){
+				case DeferredStrings lazy -> {
+					if(lazy.recorded == null) lazy.recorded = fontRender.record(deviceGC, lazy.resource, lazy.strings);
+				}
+				case RenderToken nested -> recordStrings(nested, deviceGC);
+				case OffsetToken(var nested, var x, var y) -> recordStrings(nested, deviceGC);
+				default -> { }
+			}
+		}
+	}
+	
 	public void submit(GridUtils.ByteGridSize gridSize, Extent2D viewSizeSc, RenderToken rToken, CommandBuffer cmdBuffer, DeviceGC deviceGC) throws VulkanCodeException{
 		submit(gridSize, viewSizeSc, rToken, cmdBuffer, GridCamera.View.IDENTITY, null, deviceGC);
 	}

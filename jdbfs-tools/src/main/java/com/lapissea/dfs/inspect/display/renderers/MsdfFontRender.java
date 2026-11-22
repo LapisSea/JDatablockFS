@@ -317,20 +317,21 @@ public class MsdfFontRender implements Renderer<MsdfFontRender.RenderResource, M
 			var device = dsLayout.device;
 			
 			boolean update = dsSet == null;
+			// Grown by half again, a resource is recorded into many times and exact growth reallocated it on almost every call
 			if(quads == null || quads.elementCount()<quadCount){
-				var newBuff = device.allocateHostBuffer(quadCount*(long)Quad.SIZEOF, VkBufferUsageFlag.STORAGE_BUFFER).asTyped(Quad::new);
+				var newBuff = device.allocateHostBuffer(grow(quads, quadCount)*(long)Quad.SIZEOF, VkBufferUsageFlag.STORAGE_BUFFER).asTyped(Quad::new);
 				VUtils.copyDestroy(deviceGC, quads, newBuff);
 				quads = newBuff;
 				update = true;
 			}
 			if(uniform == null || uniform.elementCount()<uniformCount){
-				var newBuff = device.allocateHostBuffer(uniformCount*(long)Uniform.SIZEOF, VkBufferUsageFlag.STORAGE_BUFFER).asTyped(Uniform::new);
+				var newBuff = device.allocateHostBuffer(grow(uniform, uniformCount)*(long)Uniform.SIZEOF, VkBufferUsageFlag.STORAGE_BUFFER).asTyped(Uniform::new);
 				VUtils.copyDestroy(deviceGC, uniform, newBuff);
 				uniform = newBuff;
 				update = true;
 			}
 			if(indirectInstances == null || indirectInstances.instanceCapacity()<indirectInstanceCount){
-				var newIBuff = device.allocateIndirectBuffer(indirectInstanceCount);
+				var newIBuff = device.allocateIndirectBuffer((int)Math.max(indirectInstanceCount, indirectInstances == null? MIN_ELEMENTS : indirectInstances.instanceCapacity()*3/2));
 				if(indirectInstances != null){
 					indirectInstances.buffer.transferTo(newIBuff.buffer);
 					deviceGC.destroyLater(indirectInstances);
@@ -346,6 +347,12 @@ public class MsdfFontRender implements Renderer<MsdfFontRender.RenderResource, M
 					new Descriptor.LayoutDescription.TypeBuff(1, VkDescriptorType.STORAGE_BUFFER, quads.buffer)
 				));
 			}
+		}
+		
+		private static final int MIN_ELEMENTS = 1024;
+		
+		private static long grow(BackedVkBuffer.Typed<?> buffer, int required){
+			return Math.max(required, buffer == null? MIN_ELEMENTS : buffer.elementCount()*3/2);
 		}
 		
 		@Override
