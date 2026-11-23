@@ -98,7 +98,7 @@ public final class IOFieldInlineObject<CTyp extends IOInstance<CTyp>, ValueType 
 		
 		var fixedSiz = desc.getFixed();
 		if(fixedSiz.isPresent() && (fixed || !nullable())){
-			initSizeDescriptor(SizeDescriptor.Fixed.of(desc.getWordSpace(), fixedSiz.getAsLong()));
+			initSizeDescriptor(SizeDescriptor.Fixed.of(WordSpace.BYTE, desc.requireFixed(WordSpace.BYTE)));
 		}else{
 			initSizeDescriptor(SizeDescriptor.Unknown.of(
 				desc.getWordSpace(),

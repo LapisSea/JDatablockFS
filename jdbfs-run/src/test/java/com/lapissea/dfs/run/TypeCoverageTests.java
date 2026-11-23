@@ -257,12 +257,13 @@ public class TypeCoverageTests{
 			types.add(new TypeSpec(wrapper.getSimpleName(), wrapper, prim.values, traits(BOXED, COMPARABLE), List.of()));
 		}
 		
-		var C      = traits(COMPARABLE);
-		var E      = traits(COMPARABLE, ENUM);
-		var arr    = traits(ARRAY, NO_VALUE_EQ, NO_FIXED);
-		var unsafe = traits(UNSAFE, NO_FIXED);
-		var opt    = traits(OPTIONAL, PARAMETERIZED, NO_FIXED);
-		var wide   = WIDE_ENUM.getEnumConstants();
+		var C        = traits(COMPARABLE);
+		var E        = traits(COMPARABLE, ENUM);
+		var arr      = traits(ARRAY, NO_VALUE_EQ, NO_FIXED);
+		var unsafe   = traits(UNSAFE, NO_FIXED);
+		var opt      = traits(OPTIONAL, PARAMETERIZED, NO_FIXED);
+		var fixedOpt = traits(OPTIONAL, PARAMETERIZED);
+		var wide     = WIDE_ENUM.getEnumConstants();
 		types.addAll(List.of(
 			spec("String", String.class, traits(COMPARABLE, NO_FIXED), consts("", "hello", LONG_STR, UNICODE)),
 			spec("Small enum", Small.class, E, consts(Small.A, Small.C)),
@@ -302,11 +303,11 @@ public class TypeCoverageTests{
 			
 			spec("Optional<String>", param(Optional.class, String.class), opt,
 			     consts(Optional.empty(), Optional.of(""), Optional.of(UNICODE))),
-			spec("Optional<Integer>", param(Optional.class, Integer.class), opt,
+			spec("Optional<Integer>", param(Optional.class, Integer.class), fixedOpt,
 			     consts(Optional.empty(), Optional.of(-4))),
-			spec("Optional<Instant>", param(Optional.class, Instant.class), opt,
+			spec("Optional<Instant>", param(Optional.class, Instant.class), fixedOpt,
 			     consts(Optional.empty(), Optional.of(Instant.ofEpochSecond(99, 1)))),
-			spec("Optional<Flat>", param(Optional.class, Flat.class), traits(OPTIONAL, PARAMETERIZED, NO_FIXED, REFERENCEABLE),
+			spec("Optional<Flat>", param(Optional.class, Flat.class), traits(OPTIONAL, PARAMETERIZED, REFERENCEABLE),
 			     consts(Optional.empty(), Optional.of(new Flat(1, 1, true)))),
 			
 			spec("ContiguousIOList<Integer>", param(ContiguousIOList.class, Integer.class), traits(INSTANCE, UNMANAGED, PARAMETERIZED, REFERENCEABLE),

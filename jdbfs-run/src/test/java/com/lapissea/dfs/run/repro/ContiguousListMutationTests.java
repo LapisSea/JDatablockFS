@@ -1,6 +1,7 @@
 package com.lapissea.dfs.run.repro;
 
 import com.lapissea.dfs.core.Cluster;
+import com.lapissea.dfs.io.ValueStorage;
 import com.lapissea.dfs.io.instancepipe.StandardStructPipe;
 import com.lapissea.dfs.objects.CollectionInfo;
 import com.lapissea.dfs.objects.collections.ContiguousIOList;
@@ -13,6 +14,7 @@ import org.testng.annotations.Test;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 
 import static com.lapissea.dfs.core.DefragmentManager.FreeFoundAction.ERROR;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -72,6 +74,32 @@ public class ContiguousListMutationTests{
 		list.add(1, new Named("ab"));
 		
 		assertThat(list.iterator().toList().stream().map(Named::name).toList()).containsExactly("a", "ab", "b", "c", "d");
+		cluster.scanGarbage(ERROR);
+	}
+	
+	@IOValue
+	public static class WithOptional extends IOInstance.Managed<WithOptional>{
+		private final Optional<Integer> value;
+		public WithOptional(Optional<Integer> value){ this.value = value; }
+		public Optional<Integer> value()            { return value; }
+	}
+	
+	@Test
+	public void optionalFieldElementsAreStoredInline() throws IOException, ReflectiveOperationException{
+		var                            cluster = Cluster.emptyMem();
+		ContiguousIOList<WithOptional> list    = cluster.roots().request("list", ContiguousIOList.class, WithOptional.class);
+		
+		// The chosen element layout is private
+		var f = ContiguousIOList.class.getDeclaredField("storage");
+		f.setAccessible(true);
+		assertThat(f.get(list)).isInstanceOf(ValueStorage.FixedInstance.class);
+		
+		var values = List.of(Optional.<Integer>empty(), Optional.of(1), Optional.of(-70_000), Optional.<Integer>empty());
+		list.addAll(values.stream().map(WithOptional::new).toList());
+		list.add(1, new WithOptional(Optional.of(5)));
+		
+		assertThat(list.iterator().toList().stream().map(WithOptional::value).toList())
+			.containsExactly(Optional.empty(), Optional.of(5), Optional.of(1), Optional.of(-70_000), Optional.empty());
 		cluster.scanGarbage(ERROR);
 	}
 	

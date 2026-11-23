@@ -624,6 +624,7 @@ public abstract sealed class IOField<T extends IOInstance<T>, ValueType> impleme
 	
 	
 	protected IOField<T, ValueType> maxAsFixedSize(VaryingSize.Provider varProvider){
+		if(getSizeDescriptor().hasFixed()) return this;
 		throw unsupportedFixed();
 	}
 	
