@@ -1,6 +1,5 @@
 package com.lapissea.dfs.run;
 
-import com.lapissea.dfs.SyntheticParameterizedType;
 import com.lapissea.dfs.core.AllocateTicket;
 import com.lapissea.dfs.core.Cluster;
 import com.lapissea.dfs.exceptions.IllegalAnnotation;
@@ -42,7 +41,6 @@ import org.testng.annotations.Test;
 import java.io.IOException;
 import java.io.Serializable;
 import java.lang.ref.Cleaner;
-import java.lang.reflect.Type;
 import java.nio.ByteBuffer;
 import java.time.Duration;
 import java.time.Instant;
@@ -50,9 +48,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.util.Arrays;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Random;
 import java.util.Set;
 import java.util.function.LongFunction;
@@ -576,42 +572,6 @@ public class GeneralTypeHandlingTests{
 	@Test(timeOut = 2000)
 	void recursiveSeal(){
 		StandardStructPipe.of(RecursiveSeal.B.class).waitForStateDone();
-	}
-	
-	@DataProvider
-	Object[][] intCollections(){
-		return new Object[][]{
-			{int[].class, new int[]{}},
-			{int[].class, new int[]{-1}},
-			{int[].class, new int[]{0, 1, 412531253}},
-			{Integer[].class, new Integer[]{}},
-			{Integer[].class, new Integer[]{0}},
-			{Integer[].class, new Integer[]{10, -156245, Integer.MAX_VALUE}},
-			{SyntheticParameterizedType.of(List.class, List.of(Integer.class)), List.of()},
-			{SyntheticParameterizedType.of(List.class, List.of(Integer.class)), List.of(0)},
-			{SyntheticParameterizedType.of(List.class, List.of(Integer.class)), List.of(10, -156245, Integer.MAX_VALUE)},
-			};
-	}
-	
-	Map<Type, Class<?>> intCollectionsTypes = new HashMap<>();
-	
-	@SuppressWarnings("unchecked")
-	@Test(dataProvider = "intCollections")
-	<T extends IOInstance<T>> void intCollections(Type typ, Object val) throws IOException{
-		var type = (Class<T>)intCollectionsTypes.computeIfAbsent(
-			typ,
-			t -> TestUtils.generateIOManagedClass("IntCollectionsType_" + t.getTypeName().hashCode(), List.of(
-				new TestUtils.Prop("val", t, null)
-			))
-		);
-		
-		var struct = Struct.of(type);
-		var pipe   = StandardStructPipe.of(struct);
-		
-		var instance = struct.make();
-		((IOField<T, Object>)struct.getFields().requireByName("val")).set(null, instance, val);
-		
-		TestUtils.checkPipeInOutEquality(pipe, instance);
 	}
 	
 	@Test

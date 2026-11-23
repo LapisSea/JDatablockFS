@@ -137,6 +137,16 @@ public final class TempClassGen{
 			throw new RuntimeException(e);
 		}
 	}
+	
+	public static Class<IOInstance<?>> genIn(MethodHandles.Lookup lookup, ClassGen classGen){
+		try{
+			//noinspection unchecked
+			return (Class<IOInstance<?>>)lookup.defineClass(makeClass(lookup.lookupClass().getClassLoader(), classGen));
+		}catch(IllegalAccessException e){
+			throw new RuntimeException(e);
+		}
+	}
+	
 	private static byte[] makeClass(ClassLoader cl, ClassGen classGen){
 		try{
 			var cw = new ClassDefinition(cl).finalAcc();

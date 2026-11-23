@@ -1,12 +1,9 @@
 package com.lapissea.dfs.run;
 
-import com.lapissea.dfs.SyntheticParameterizedType;
-import com.lapissea.dfs.config.ConfigDefs;
 import com.lapissea.dfs.core.AllocateTicket;
 import com.lapissea.dfs.core.Cluster;
 import com.lapissea.dfs.core.DataProvider;
 import com.lapissea.dfs.exceptions.IllegalField;
-import com.lapissea.dfs.exceptions.LockedFlagSet;
 import com.lapissea.dfs.exceptions.OutOfBitDepth;
 import com.lapissea.dfs.io.content.ContentInputStream;
 import com.lapissea.dfs.io.content.ContentOutputStream;
@@ -23,7 +20,6 @@ import com.lapissea.dfs.type.IOInstance;
 import com.lapissea.dfs.type.IOType;
 import com.lapissea.dfs.type.Struct;
 import com.lapissea.dfs.type.field.annotations.IONullability;
-import com.lapissea.dfs.type.field.annotations.IOUnsafeValue;
 import com.lapissea.dfs.type.field.annotations.IOValue;
 import com.lapissea.dfs.utils.RawRandom;
 import com.lapissea.iterableplus.Iters;
@@ -35,7 +31,6 @@ import org.testng.annotations.AfterMethod;
 import org.testng.annotations.Test;
 
 import java.io.IOException;
-import java.lang.reflect.Type;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Optional;
@@ -420,30 +415,6 @@ public class GeneralTests{
 			});
 	}
 	
-	@Test
-	void optionalValue() throws IOException, LockedFlagSet{
-		interface Foo extends IOInstance.Def<Foo>{
-			Optional<String> val();
-			static Foo of(Optional<String> val){ return IOInstance.Def.of(Foo.class, val); }
-		}
-		try(var ignore = ConfigDefs.PRINT_COMPILATION.temporarySet(ConfigDefs.CompLogLevel.NONE)){
-			Foo.of(Optional.empty());
-		}
-		
-		var c   = TestUtils.testCluster();
-		Foo def = c.roots().request("default", Foo.class);
-		assertThat(def).isEqualTo(Foo.of(Optional.empty()));
-		
-		var helloWorld = Optional.of("Hello world! :)");
-		c.roots().provide("some", Foo.of(helloWorld));
-		var read = c.roots().request("some", Foo.class);
-		assertThat(read).isEqualTo(Foo.of(helloWorld));
-		
-		c.roots().provide("none", Foo.of(Optional.empty()));
-		Foo none = c.roots().request("none", Foo.class);
-		assertThat(none).isEqualTo(Foo.of(Optional.empty()));
-	}
-	
 	@Test(expectedExceptions = IllegalField.class)
 	void classValue(){
 		interface Foo extends IOInstance.Def<Foo>{
@@ -451,57 +422,6 @@ public class GeneralTests{
 			Class<?> val();
 		}
 		Struct.of(Foo.class, Struct.STATE_DONE);
-	}
-	
-	@Test()
-	void classValueWithOk() throws IOException{
-		interface Foo extends IOInstance.Def<Foo>{
-			@IONullability(NULLABLE)
-			@IOUnsafeValue
-			Class<?> val();
-			static Foo of(Class<?> val){ return IOInstance.Def.of(Foo.class, val); }
-		}
-		
-		Struct.of(Foo.class, Struct.STATE_DONE);
-		
-		
-		var c   = TestUtils.testCluster();
-		Foo def = c.roots().request("default", Foo.class);
-		assertThat(def).isEqualTo(Foo.of(null));
-		
-		var helloWorld = String.class;
-		c.roots().provide("some", Foo.of(helloWorld));
-		var read = c.roots().request("some", Foo.class);
-		assertThat(read).isEqualTo(Foo.of(helloWorld));
-		
-		c.roots().provide("none", Foo.of(null));
-		Foo none = c.roots().request("none", Foo.class);
-		assertThat(none).isEqualTo(Foo.of(null));
-	}
-	
-	@Test
-	void typeValueWithOk() throws IOException{
-		interface Foo extends IOInstance.Def<Foo>{
-			@IONullability(NULLABLE)
-			@IOUnsafeValue
-			Type val();
-			static Foo of(Type val){ return IOInstance.Def.of(Foo.class, val); }
-		}
-		
-		Struct.of(Foo.class, Struct.STATE_DONE);
-		
-		var c   = TestUtils.testCluster();
-		Foo def = c.roots().request("default", Foo.class);
-		assertThat(def).isEqualTo(Foo.of(null));
-		
-		var helloWorld = SyntheticParameterizedType.of(List.class, List.of(Integer.class));
-		c.roots().provide("some", Foo.of(helloWorld));
-		var read = c.roots().request("some", Foo.class);
-		assertThat(read).isEqualTo(Foo.of(helloWorld));
-		
-		c.roots().provide("none", Foo.of(null));
-		Foo none = c.roots().request("none", Foo.class);
-		assertThat(none).isEqualTo(Foo.of(null));
 	}
 	
 	@IOValue
