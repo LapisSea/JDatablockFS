@@ -66,11 +66,13 @@ public class GridScene{
 	
 	private record StructVisual(List<Range> ranges, Col color){ }
 	
-	public final RangeMessageSpace        messages = new RangeMessageSpace();
-	public final RangeMessageSpace        errors   = new RangeMessageSpace();
+	public final RangeMessageSpace messages = new RangeMessageSpace();
+	public final RangeMessageSpace errors   = new RangeMessageSpace();
+	
 	public final PrimitiveBuffer          buffer;
 	public final SessionSetView.FrameData frameData;
 	public final GridUtils.ByteGridSize   gridSize;
+	private      boolean                  drawAllPointers = true;
 	
 	private final ArrayList<Pointer> pointers = new ArrayList<>();
 	
@@ -179,6 +181,11 @@ public class GridScene{
 			throw new RuntimeException("Failed to get data size", e);
 		}
 		filled = new BitSet(Math.toIntExact(dataSize));
+	}
+	
+	public GridScene drawAllPointers(boolean draw){
+		drawAllPointers = draw;
+		return this;
 	}
 	
 	private class FaultTolerantChunkWalker{
@@ -321,7 +328,7 @@ public class GridScene{
 		);
 		
 		for(Pointer pointer : pointers){
-			GridPresentation.renderPointer(out, gridSize, pointer, GridPresentation.Emphasis.NONE, 1);
+			if(drawAllPointers) GridPresentation.renderPointer(out, gridSize, pointer, GridPresentation.Emphasis.NONE, 1);
 			
 			var source = chunks.floorEntry(pointer.from());
 			if(pointer.target() != null) pointersByTarget.computeIfAbsent(pointer.target(), ignored -> new ArrayList<>()).add(pointer);

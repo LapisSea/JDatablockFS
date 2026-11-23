@@ -1,5 +1,6 @@
 module JDatablockFS.tools {
 	requires java.desktop;
+	requires jdk.management;
 	requires org.joml;
 	requires JDatablockFS.core;
 	requires JDatablockFS.lz4;

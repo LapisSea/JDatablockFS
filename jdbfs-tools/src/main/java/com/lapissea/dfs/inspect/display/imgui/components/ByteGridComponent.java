@@ -79,6 +79,8 @@ public class ByteGridComponent extends BackbufferComponent{
 	
 	private Match<GridUtils.ByteGridSize> lastGridSize      = Match.empty();
 	private float                         lastMinBytePixels = -1F;
+	private boolean                       lastDrawAllPointers;
+	private String                        frameSession, sizedSession;
 	
 	private static final ThreadPoolExecutor SCENE_BUILD_POOL = new ThreadPoolExecutor(
 		0, 3,
@@ -126,8 +128,9 @@ public class ByteGridComponent extends BackbufferComponent{
 	}
 	
 	private record BuildTask(
-		SessionSetView.FrameData frameData, GridUtils.ByteGridSize gridSize, boolean merge, PrimitiveBuffer.FontRednerer fontRednerer, long cutoff,
-		MultiRendererBuffer renderer
+		SessionSetView.FrameData frameData, GridUtils.ByteGridSize gridSize,
+		boolean merge, boolean drawAllPointers,
+		PrimitiveBuffer.FontRednerer fontRednerer, long cutoff, MultiRendererBuffer renderer
 	) implements Supplier<BuiltScene>{
 		
 		@Override
@@ -136,7 +139,7 @@ public class ByteGridComponent extends BackbufferComponent{
 			if(cutoff>0){
 				buff = new CutoffPrimitiveBuffer(buff, cutoff);
 			}
-			var scene = new GridScene(buff, frameData, gridSize);
+			var scene = new GridScene(buff, frameData, gridSize).drawAllPointers(drawAllPointers);
 			try{
 				scene.build();
 			}catch(IOException e){
@@ -200,8 +203,9 @@ public class ByteGridComponent extends BackbufferComponent{
 		return gpu;
 	}
 	
-	public synchronized void setDisplayData(SessionSetView.FrameData src) throws IOException{
+	public synchronized void setDisplayData(String sessionName, SessionSetView.FrameData src) throws IOException{
 		frameData = src;
+		frameSession = sessionName;
 		retireScene();
 	}
 	
@@ -439,6 +443,18 @@ public class ByteGridComponent extends BackbufferComponent{
 			lastMinBytePixels = minBytePixels;
 		}
 		
+		var sessionName = frameSession;
+		if(sessionName != null && !sessionName.equals(sizedSession)){
+			sizedSession = sessionName;
+			lastGridSize = Match.empty();
+		}
+		
+		boolean drawAllPointers = uiSettings.drawAllPointers.get();
+		if(drawAllPointers != lastDrawAllPointers){
+			lastDrawAllPointers = drawAllPointers;
+			retireScene();
+		}
+		
 		var gridSize = GridUtils.ByteGridSize.compute(viewSize, byteCount, minBytePixels, lastGridSize);
 		lastGridSize = Match.of(gridSize);
 		canvas = gridSize.canvasSize();
@@ -452,7 +468,7 @@ public class ByteGridComponent extends BackbufferComponent{
 				currentBuildFlag = true;
 			}
 			if(SCENE_BUILD_POOL.getQueue().size()>3) UtilL.sleep(20);
-			var task = new BuildTask(frameData, gridSize, merge.get(), dynamicTokens.getFontRender(), this.cutoff[0], renderer);
+			var task = new BuildTask(frameData, gridSize, merge.get(), drawAllPointers, dynamicTokens.getFontRender(), this.cutoff[0], renderer);
 			var lock = this;
 			SCENE_BUILD_POOL.execute(() -> {
 				synchronized(lock){

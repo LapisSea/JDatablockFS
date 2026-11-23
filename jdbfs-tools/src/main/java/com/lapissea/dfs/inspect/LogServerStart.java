@@ -5,13 +5,24 @@ import com.lapissea.dfs.inspect.display.vk.VulkanCore;
 import com.lapissea.dfs.inspect.logging.MemoryLogConfig;
 import com.lapissea.dfs.io.impl.FileRandomAccessData;
 import com.lapissea.util.LogUtil;
+import com.sun.management.HotSpotDiagnosticMXBean;
 
+import java.lang.management.ManagementFactory;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.concurrent.CompletableFuture;
 
 public final class LogServerStart{
+	
+	private static void returnIdleMemory(){
+		try{
+			ManagementFactory.getPlatformMXBean(HotSpotDiagnosticMXBean.class).setVMOption("G1PeriodicGCInterval", "15000");
+		}catch(RuntimeException e){
+			LogUtil.printlnEr("Could not enable periodic GC: " + e);
+		}
+	}
+	
 	static{
 		VulkanCore.prepareFormatting();
 		//Eager init to reduce startup time
@@ -20,6 +31,7 @@ public final class LogServerStart{
 	}
 	
 	public static void main(String[] args) throws InterruptedException{
+		returnIdleMemory();
 		
 		var ingestServer = CompletableFuture.supplyAsync(() -> {
 			return new DBLogIngestServer(() -> {

@@ -267,14 +267,14 @@ public class VulkanDisplay implements AutoCloseable{
 	public void setFrameData(Optional<SessionSetView.SessionView> sessionView, int frame){
 		if(sessionView.isEmpty()){
 			cancelFrameLoad();
-			setFrameData0(SessionSetView.FrameData.EMPTY);
+			setFrameData0(null, SessionSetView.FrameData.EMPTY);
 			return;
 		}
 		
 		var session = sessionView.get();
 		if(frame<1 || session.frameCount() == 0){
 			cancelFrameLoad();
-			setFrameData0(SessionSetView.FrameData.EMPTY);
+			setFrameData0(null, SessionSetView.FrameData.EMPTY);
 			return;
 		}
 		uiSettings.currentSessionRange.setCurrentFrame(frame);
@@ -303,7 +303,7 @@ public class VulkanDisplay implements AutoCloseable{
 		loadResult = null;
 		if(res.seq() != lastRequestedSeq || !res.sessionName().equals(uiSettings.currentSessionName.get())) return;
 		
-		setFrameData0(res.data());
+		setFrameData0(res.sessionName(), res.data());
 		uiSettings.currentSessionRange.setCurrentFrame(res.frame());
 	}
 	
@@ -321,10 +321,10 @@ public class VulkanDisplay implements AutoCloseable{
 		return ses;
 	}
 	
-	private void setFrameData0(SessionSetView.FrameData data){
+	private void setFrameData0(String sessionName, SessionSetView.FrameData data){
 		selectedData = data;
 		try{
-			byteGridComponent.setDisplayData(data);
+			byteGridComponent.setDisplayData(sessionName, data);
 		}catch(IOException e){
 			new RuntimeException("Failed to update data", e).printStackTrace();
 		}

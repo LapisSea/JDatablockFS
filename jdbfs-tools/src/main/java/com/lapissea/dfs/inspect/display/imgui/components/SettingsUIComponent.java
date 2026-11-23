@@ -78,6 +78,7 @@ public final class SettingsUIComponent implements UIComponent{
 	public final ImInt     byteGridSampleEnumIndex = new ImInt(2);
 	public final ImInt     minBytePixels           = new ImInt((int)GridUtils.ByteGridSize.MIN_BYTE_PIXELS);
 	public final ImBoolean hoverCards              = new ImBoolean(true);
+	public final ImBoolean drawAllPointers         = new ImBoolean(true);
 	public final ImString  currentSessionName      = new ImString();
 	
 	public final SessionRange currentSessionRange = new SessionRange(new int[1], new ImInt(-1), new ImInt(-1));
@@ -210,11 +211,18 @@ public final class SettingsUIComponent implements UIComponent{
 		if(minBytePixels.get()<1) minBytePixels.set(1);
 		
 		ImGui.sliderScalar("##Min byte pixels", minBytePixels.getData(), 1, 32);
-		ImGui.textWrapped("Smallest screen pixels a byte cell can shrink to at 1x zoom. Bigger databases overflow the window downward instead of rendering smaller bytes.");
-		ImGui.checkbox("Lift hovered structs", hoverCards);
-		
 		if(ImGui.isItemHovered()){
-			ImGui.setTooltip("Hovering lifts nested structs out of the grid as stacked cards. Off outlines every struct and field containing the hovered byte instead.");
+			ImGui.setTooltip("Smallest size a byte cell can shrink to, not accounting for zoom");
+		}
+		
+		ImGui.checkbox("Lift hovered structs", hoverCards);
+		if(ImGui.isItemHovered()){
+			ImGui.setTooltip("Turns hovered structs in to a 2.5D stack of cards\nUseful for inspecting complex types");
+		}
+		
+		ImGui.checkbox("Draw all pointers", drawAllPointers);
+		if(ImGui.isItemHovered()){
+			ImGui.setTooltip("If on, draws every pointer in scene");
 		}
 	}
 	
@@ -415,6 +423,7 @@ public final class SettingsUIComponent implements UIComponent{
 		settings.bind("byteGrid.sampleCount", byteGridSampleEnumIndex);
 		settings.bind("byteGrid.minBytePixels", minBytePixels);
 		settings.bind("byteGrid.hoverCards", hoverCards);
+		settings.bind("byteGrid.drawAllPointers", drawAllPointers);
 		settings.bind("uiScale", ImGuiImpl.SCALE_MULTIPLIER);
 		
 		ImGuiImpl.SCALE_MULTIPLIER[0] = Math.clamp(ImGuiImpl.SCALE_MULTIPLIER[0], 0.2F, 4);
