@@ -16,6 +16,7 @@ import com.lapissea.dfs.objects.collections.IOMap;
 import com.lapissea.dfs.objects.collections.LinkedIOList;
 import com.lapissea.dfs.type.compilation.FieldCompiler;
 import com.lapissea.dfs.type.compilation.TemplateClassLoader;
+import com.lapissea.dfs.type.compilation.WrapperStructs;
 import com.lapissea.dfs.type.def.FieldDef;
 import com.lapissea.dfs.type.def.TypeDef;
 import com.lapissea.dfs.type.field.IOField;
@@ -800,6 +801,8 @@ public sealed interface IOTypeDB{
 					                            .firstMatching(i -> i.getName().equals(parent.name()))
 					                            .orElseThrow();
 				}), newDefs);
+				// The parent records its permitted subclasses, this one included
+				if(newDefs.containsKey(typeName)) return;
 			}
 			if(switch(def){
 				case TypeDef.DEnum ignore -> true;
@@ -813,6 +816,11 @@ public sealed interface IOTypeDB{
 			
 			for(IOType arg : IOType.getArgs(type)){
 				recordType(builtIn, arg, newDefs);
+			}
+			
+			// A template of a sealed type only has the permitted subclasses the DB can generate
+			for(var sub : SealedUtil.getPermittedSubclasses(typ)){
+				recordType(builtIn, IOType.of(sub), newDefs);
 			}
 			
 			if(isUnmng(def)) return;
@@ -1068,6 +1076,10 @@ public sealed interface IOTypeDB{
 			}
 		}
 		
+		if(obj instanceof Enum<?> e){
+			return IOType.of(e.getDeclaringClass());
+		}
+		
 		var cls = obj.getClass();
 		if(cls.isArray()){
 			Class<?> baseType = cls.getComponentType();
@@ -1082,6 +1094,8 @@ public sealed interface IOTypeDB{
 			var el = elementType(Arrays.asList((Object[])obj));
 			return el.asArrayType(this);
 		}
+		var wrapper = WrapperStructs.storedWrapperType(cls);
+		if(wrapper != null) return IOType.of(wrapper);
 		return IOType.of(cls);
 	}
 	private IOType tryMergeGeneric(IOType.TypeGeneric t1, IOType.TypeGeneric t2){

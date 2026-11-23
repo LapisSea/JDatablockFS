@@ -1,5 +1,6 @@
 package com.lapissea.dfs.type.field.fields;
 
+import com.lapissea.dfs.SealedUtil;
 import com.lapissea.dfs.core.DataProvider;
 import com.lapissea.dfs.io.instancepipe.ObjectPipe;
 import com.lapissea.dfs.io.instancepipe.StructPipe;
@@ -51,7 +52,7 @@ public abstract sealed class RefField<T extends IOInstance<T>, Type> extends IOF
 		@Override
 		protected Set<TypeFlag> computeTypeFlags(){
 			return Iters.of(
-				IOFieldTools.isGeneric(this)? TypeFlag.DYNAMIC : null,
+				isDynamic()? TypeFlag.DYNAMIC : null,
 				TypeFlag.IO_INSTANCE
 			).nonNulls().toModSet();
 		}
@@ -69,7 +70,7 @@ public abstract sealed class RefField<T extends IOInstance<T>, Type> extends IOF
 		}
 		@Override
 		protected Set<TypeFlag> computeTypeFlags(){
-			return IOFieldTools.isGeneric(this)? Set.of(TypeFlag.DYNAMIC) : Set.of();
+			return isDynamic()? Set.of(TypeFlag.DYNAMIC) : Set.of();
 		}
 		
 		@Override
@@ -184,6 +185,10 @@ public abstract sealed class RefField<T extends IOInstance<T>, Type> extends IOF
 	}
 	protected RefField(FieldAccessor<T> accessor, SizeDescriptor<T> inlineSizeDescriptor){
 		super(accessor, inlineSizeDescriptor);
+	}
+	
+	protected final boolean isDynamic(){
+		return IOFieldTools.isGeneric(this) || SealedUtil.isSealedCached(getType());
 	}
 	
 	public void allocateUnmanaged(T instance) throws IOException{

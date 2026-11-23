@@ -50,13 +50,18 @@ import java.util.Set;
 
 public class InstanceCollection{
 	
+	private static boolean isElementType(Class<?> type){
+		return IOInstance.isManaged(type) ||
+		       SealedUtil.getSealedUniverse(type, false).flatMap(SealedUtil.SealedInstanceUniverse::ofUnknown).isPresent();
+	}
+	
 	@SuppressWarnings("unused")
 	private static final class UsageArr implements IOField.FieldUsage{
 		@Override
 		public boolean isCompatible(Type type, GetAnnotation annotations){
 			var raw = Utils.typeToRaw(type);
 			if(!raw.isArray()) return false;
-			return IOInstance.isManaged(raw.componentType());
+			return isElementType(raw.componentType());
 		}
 		@Override
 		public <T extends IOInstance<T>> IOField<T, ?> create(FieldAccessor<T> field){
@@ -90,8 +95,7 @@ public class InstanceCollection{
 			if(parmType.getRawType() != List.class && parmType.getRawType() != ArrayList.class) return false;
 			var args     = parmType.getActualTypeArguments();
 			var listType = Objects.requireNonNull(IOType.of(args[0])).getTypeClass(null);
-			return IOInstance.isManaged(listType) ||
-			       SealedUtil.getSealedUniverse(listType, false).flatMap(SealedUtil.SealedInstanceUniverse::ofUnknown).isPresent();
+			return isElementType(listType);
 		}
 		@Override
 		public <T extends IOInstance<T>> IOField<T, ?> create(FieldAccessor<T> field){

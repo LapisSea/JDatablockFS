@@ -5,6 +5,7 @@ import com.lapissea.dfs.core.Cluster;
 import com.lapissea.dfs.exceptions.IllegalAnnotation;
 import com.lapissea.dfs.exceptions.IllegalField;
 import com.lapissea.dfs.exceptions.UnsupportedStructLayout;
+import com.lapissea.dfs.io.ValueStorage;
 import com.lapissea.dfs.io.bit.EnumUniverse;
 import com.lapissea.dfs.io.impl.MemoryData;
 import com.lapissea.dfs.io.instancepipe.FixedStructPipe;
@@ -19,6 +20,7 @@ import com.lapissea.dfs.objects.collections.IOList;
 import com.lapissea.dfs.objects.collections.LinkedIOList;
 import com.lapissea.dfs.objects.text.AutoText;
 import com.lapissea.dfs.tools.utils.ToolUtils;
+import com.lapissea.dfs.type.GenericContext;
 import com.lapissea.dfs.type.IOInstance;
 import com.lapissea.dfs.type.IOType;
 import com.lapissea.dfs.type.Struct;
@@ -552,7 +554,44 @@ public class GeneralTypeHandlingTests{
 		var reopened = new Cluster(MemoryData.of(d.getSource().readAll()));
 		assertThat(reopened.roots().require(1, GenericArg.class).strings().list()).containsExactly("foo", "bar");
 	}
-	
+
+	@IOValue
+	@IONullability(NULLABLE)
+	public static class VaryingElement extends IOInstance.Managed<VaryingElement>{
+		Byte          b;
+		Float         f;
+		Double        d;
+		LocalDate     date;
+		LocalTime     time;
+		LocalDateTime dateTime;
+
+		public VaryingElement(){ }
+		public VaryingElement(Byte b, Float f, Double d, LocalDate date, LocalTime time, LocalDateTime dateTime){
+			this.b = b;
+			this.f = f;
+			this.d = d;
+			this.date = date;
+			this.time = time;
+			this.dateTime = dateTime;
+		}
+	}
+
+	/// Regression: these fields ignored the element's VaryingSize and lost values instead of widening it.
+	@Test
+	void contiguousListVaryingElementWidens() throws IOException{
+		var cluster = Cluster.emptyMem();
+		var values = List.of(
+			new VaryingElement(),
+			new VaryingElement((byte)-7, 1.5F, -1e300, LocalDate.MIN, LocalTime.MAX, LocalDateTime.MAX),
+			new VaryingElement((byte)0, 0F, 0D, LocalDate.EPOCH, LocalTime.MIDNIGHT, LocalDateTime.MIN)
+		);
+		ContiguousIOList<VaryingElement> list = cluster.roots().request(1, ContiguousIOList.class, VaryingElement.class);
+		list.addAll(values);
+
+		var reopened = new Cluster(MemoryData.of(cluster.getSource().readAll()));
+		assertThat(reopened.roots().require(1, ContiguousIOList.class)).containsExactlyElementsOf(values);
+	}
+
 	sealed interface RecursiveSeal{
 		
 		final class A extends IOInstance.Managed<A> implements RecursiveSeal{
@@ -605,6 +644,40 @@ public class GeneralTypeHandlingTests{
 		var struct = Struct.of(typ, STATE_DONE);
 		StandardStructPipe.of(struct, STATE_DONE);
 		return unloadedStatus;
+	}
+	
+	enum BodyEnum{
+		A{
+			@Override
+			public String toString(){ return "a"; }
+		},
+		B
+	}
+	
+	@DataProvider
+	Object[][] storageValues(){
+		return Stream.of('x', RandomEnum.B, BodyEnum.A, new Integer[]{1, -2}, new String[]{"a", ""}, ByteBuffer.wrap(new byte[]{1, 2, 3}))
+		             .map(v -> new Object[]{v}).toArray(Object[][]::new);
+	}
+	
+	/// The value's runtime class is what HashIOMap.checkValue and the type DB see, so it may be a subclass of the stored type.
+	@Test(dataProvider = "storageValues")
+	void valueStorageRoundTrip(Object value) throws IOException{
+		var cluster = Cluster.emptyMem();
+		var clazz   = value.getClass();
+		@SuppressWarnings("unchecked")
+		var storage = (ValueStorage<Object>)ValueStorage.makeStorage(cluster, IOType.of(clazz), GenericContext.of(clazz), new ValueStorage.StorageRule.Default());
+		var data    = MemoryData.empty();
+		
+		try(var io = data.io()){
+			storage.write(io, value);
+		}
+		try(var io = data.io()){
+			assertThat(storage.readNew(io)).isEqualTo(value);
+		}
+		
+		cluster.roots().provide("v", value);
+		assertThat(cluster.roots().require("v", Object.class)).isEqualTo(value);
 	}
 	
 }

@@ -240,7 +240,7 @@ public abstract sealed class IOFieldPrimitive<T extends IOInstance<T>, ValueType
 		
 		@Override
 		public boolean instancesEqual(VarPool<T> ioPool1, T inst1, VarPool<T> ioPool2, T inst2){
-			return getValue(ioPool1, inst1) == getValue(ioPool2, inst2);
+			return Double.doubleToLongBits(getValue(ioPool1, inst1)) == Double.doubleToLongBits(getValue(ioPool2, inst2));
 		}
 		@Override
 		public int instanceHashCode(VarPool<T> ioPool, T instance){
@@ -280,22 +280,22 @@ public abstract sealed class IOFieldPrimitive<T extends IOInstance<T>, ValueType
 		
 		@Override
 		public void write(VarPool<T> ioPool, DataProvider provider, ContentWriter dest, T instance) throws IOException{
-			var val  = get(ioPool, instance);
-			var size = getSafeSize(ioPool, instance, VOID);
+			var val = get(ioPool, instance);
 			if(val == null){
 				if(nullable()){
+					var size = getSafeSize(ioPool, instance, VOID);
 					dest.writeWord(0L, size.bytes);
 				}else{
 					throw new FieldIsNull(this);
 				}
 				return;
 			}
-			size.writeDouble(dest, val);
+			getSafeSize(ioPool, instance, LONG).writeDouble(dest, val);
 		}
 		
 		@Override
 		public void read(VarPool<T> ioPool, DataProvider provider, ContentReader src, T instance, GenericContext genericContext) throws IOException{
-			var size = getSafeSize(ioPool, instance, VOID);
+			var size = getSize(ioPool, instance);
 			if(nullable() && isNull.getValue(ioPool, instance)){
 				set(ioPool, instance, null);
 				size.skip(src);
@@ -532,22 +532,22 @@ public abstract sealed class IOFieldPrimitive<T extends IOInstance<T>, ValueType
 		
 		@Override
 		public void write(VarPool<T> ioPool, DataProvider provider, ContentWriter dest, T instance) throws IOException{
-			var val  = get(ioPool, instance);
-			var size = getSafeSize(ioPool, instance, VOID);
+			var val = get(ioPool, instance);
 			if(val == null){
 				if(nullable()){
+					var size = getSafeSize(ioPool, instance, VOID);
 					dest.writeWord(0L, size.bytes);
 				}else{
 					throw new FieldIsNull(this);
 				}
 				return;
 			}
-			size.writeFloat(dest, val);
+			getSafeSize(ioPool, instance, INT).writeFloat(dest, val);
 		}
 		
 		@Override
 		public void read(VarPool<T> ioPool, DataProvider provider, ContentReader src, T instance, GenericContext genericContext) throws IOException{
-			var size = getSafeSize(ioPool, instance, VOID);
+			var size = getSize(ioPool, instance);
 			if(nullable() && isNull.getValue(ioPool, instance)){
 				set(ioPool, instance, null);
 				size.skip(src);
@@ -612,7 +612,7 @@ public abstract sealed class IOFieldPrimitive<T extends IOInstance<T>, ValueType
 		
 		@Override
 		public boolean instancesEqual(VarPool<T> ioPool1, T inst1, VarPool<T> ioPool2, T inst2){
-			return getValue(ioPool1, inst1) == getValue(ioPool2, inst2);
+			return Float.floatToIntBits(getValue(ioPool1, inst1)) == Float.floatToIntBits(getValue(ioPool2, inst2));
 		}
 		@Override
 		public int instanceHashCode(VarPool<T> ioPool, T instance){
@@ -1262,6 +1262,7 @@ public abstract sealed class IOFieldPrimitive<T extends IOInstance<T>, ValueType
 				}
 				return;
 			}
+			getSafeSize(ioPool, instance, BYTE);
 			dest.writeInt1(val);
 		}
 		
@@ -1597,10 +1598,8 @@ public abstract sealed class IOFieldPrimitive<T extends IOInstance<T>, ValueType
 		var     primitive = SupportedPrimitive.get(getType()).orElseThrow();
 		CodeArg getValue  = args -> { args.get(value); if(boxed) args.unbox(); };
 		if(primitive == SupportedPrimitive.BYTE){
-			if(!boxed){
-				injectWriteSize(body, accessMap, args -> args.get(NumberSize.class, "BYTE"));
-				body.pop();
-			}
+			injectWriteSize(body, accessMap, args -> args.get(NumberSize.class, "BYTE"));
+			body.pop();
 			body.get("dest").call("writeInt1", args -> { getValue.accept(args); args.cast(int.class); });
 			return;
 		}
@@ -1613,7 +1612,7 @@ public abstract sealed class IOFieldPrimitive<T extends IOInstance<T>, ValueType
 		};
 		injectWriteSize(body, accessMap, args -> {
 			if(primitive == SupportedPrimitive.FLOAT || primitive == SupportedPrimitive.DOUBLE){
-				args.get(NumberSize.class, boxed? "VOID" : primitive == SupportedPrimitive.FLOAT? "INT" : "LONG");
+				args.get(NumberSize.class, primitive == SupportedPrimitive.FLOAT? "INT" : "LONG");
 			}else{
 				args.call(NumberSize.class, "bySize", a -> { getValue.accept(a); a.cast(long.class).val(unsigned); });
 			}

@@ -77,7 +77,8 @@ public final class IOFieldLocalTime<CTyp extends IOInstance<CTyp>> extends IOFie
 	@Override
 	protected void writeValue(DataProvider provider, ContentWriter dest, LocalTime value) throws IOException{
 		if(varSize != null){
-			varSize.size.write(dest, value.toNanoOfDay());
+			var nanos = value.toNanoOfDay();
+			varSize.safeNumber(nanos).write(dest, nanos);
 		}else{
 			dest.writeInt8Dynamic(value.toNanoOfDay());
 		}
@@ -107,7 +108,7 @@ public final class IOFieldLocalTime<CTyp extends IOInstance<CTyp>> extends IOFie
 	public void injectReadValue(CodeBlock body, AccessMap accessMap) throws MalformedJorth{
 		body.call(LocalTime.class, "ofNanoOfDay", arg -> {
 			if(varSize != null){
-				varSize.size.readIntConst(arg, true);
+				varSize.size.readConst(arg, false);
 			}else{
 				arg.get("src").call("readInt8Dynamic");
 			}

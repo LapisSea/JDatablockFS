@@ -4,6 +4,8 @@ import com.lapissea.dfs.Utils;
 import com.lapissea.dfs.core.AllocateTicket;
 import com.lapissea.dfs.core.Cluster;
 import com.lapissea.dfs.core.DataProvider;
+import com.lapissea.dfs.io.content.ContentInputStream;
+import com.lapissea.dfs.io.content.ContentOutputBuilder;
 import com.lapissea.dfs.io.instancepipe.StandardStructPipe;
 import com.lapissea.dfs.objects.collections.ContiguousIOList;
 import com.lapissea.dfs.type.IOInstance;
@@ -21,11 +23,13 @@ import org.testng.annotations.Test;
 import java.io.IOException;
 import java.lang.ref.WeakReference;
 import java.lang.reflect.Array;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
@@ -292,4 +296,59 @@ public class GenericFieldTests{
 		}
 	}
 	
+	enum SkipEnum{A, B, C}
+	
+	private static final long SKIP_SENTINEL = 0x123456789ABCDEFL;
+	
+	// Regression: DynamicSupport.skipTyp disagreed with writeValue for Byte, Short, Character and collections.
+	private static void assertGenericSkips(Object value) throws IOException{
+		var provider = getCluster();
+		//noinspection unchecked
+		var pipe      = StandardStructPipe.of((Class<GenericContainer<Object>>)(Object)GenericContainer.class);
+		var container = new GenericContainer<>(value);
+		
+		var out = new ContentOutputBuilder();
+		pipe.write(provider, out, container);
+		var size = out.size();
+		out.writeInt8(SKIP_SENTINEL);
+		var bytes = out.toByteArray();
+		
+		var src = new ContentInputStream.BA(bytes);
+		pipe.skip(provider, src, null);
+		assertThat(src.readInt8()).as("sentinel after skipping " + TextUtil.toString(value)).isEqualTo(SKIP_SENTINEL);
+		assertThat(src.available()).isZero();
+		assertThat(pipe.calcUnknownSize(provider, container, WordSpace.BYTE)).isEqualTo(size);
+	}
+	
+	@org.testng.annotations.DataProvider
+	Object[][] genericSkipGens(){
+		return Stream.concat(Stream.of(genericCollectionsL1()), Stream.of(genericCollectionsL2())).toArray(Object[][]::new);
+	}
+	
+	@Test(dataProvider = "genericSkipGens")
+	void genericSkip(Gen<?> generator) throws IOException{
+		var r = new RawRandom(generator.name.hashCode());
+		for(int i = 0; i<20; i++){
+			assertGenericSkips(generator.gen.apply(r, getCluster()));
+		}
+	}
+	
+	@Test
+	void genericSkipEdgeValues() throws IOException{
+		var values = new ArrayList<>(List.of(
+			(byte)-5, (short)-1234, 'x', true, 1.5F, -0D, Double.NaN, 0, Integer.MIN_VALUE, Long.MAX_VALUE, "", "text",
+			SkipEnum.C, ByteBuffer.wrap(new byte[]{1, 2, 3}), new Dummy(5),
+			new byte[0], new long[0], new int[]{1, -70000}, new boolean[]{true, false, true}, new char[]{'a'}, new short[]{1, 2},
+			new Integer[]{1, null, 3}, new String[]{null, null}, new SkipEnum[]{SkipEnum.A, null},
+			List.of(), Arrays.asList(null, null), List.of(SkipEnum.B, SkipEnum.A), Arrays.asList(1L, null, -300L),
+			Arrays.asList(1, "a", 2.5, null, SkipEnum.A, (byte)1, (short)2, 'c'),
+			List.of(List.of(1, 2), List.of(), List.of("a")), Arrays.asList(List.of(new Dummy(1)), null, List.of(Arrays.asList(1, null))),
+			List.of(new Dummy(1), new Dummy(2)), List.of(Instant.EPOCH, Instant.ofEpochSecond(5)),
+			List.of(ByteBuffer.wrap(new byte[]{4})), new Object[]{new int[]{1}, "a", null}
+		));
+		
+		for(var value : values){
+			assertGenericSkips(value);
+		}
+	}
 }

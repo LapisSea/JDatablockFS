@@ -492,9 +492,9 @@ public final class IOTreeSet<T extends Comparable<T>> extends UnmanagedIOSet<T>{
 				throw new IllegalStateException("duplicate idx " + idx);
 			}
 			var cVal = getVal(child);
-			var c    = val.compareTo(cVal);
-			var c2   = lr? -1 : 1;
-			if(c != c2){
+			// Mirrors findParent: a value goes right only when the node compares below it
+			var isRight = val.compareTo(cVal)<0;
+			if(isRight != lr){
 				throw new IllegalStateException(val + (lr? " > " : " < ") + cVal);
 			}
 			chDepth = Math.max(chDepth, validate(depth + 1, nodes, child, ids));

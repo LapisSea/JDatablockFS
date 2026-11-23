@@ -1,7 +1,6 @@
 package com.lapissea.dfs.type.field.fields.reflection;
 
 import com.lapissea.dfs.core.DataProvider;
-import com.lapissea.dfs.io.bit.BitUtils;
 import com.lapissea.dfs.io.bit.EnumUniverse;
 import com.lapissea.dfs.io.bit.FlagReader;
 import com.lapissea.dfs.io.bit.FlagWriter;
@@ -40,7 +39,7 @@ public abstract class DynamicSupport{
 					yield StandardStructPipe.sizeOfUnknown(prov, inst, WordSpace.BYTE);
 				}
 			}
-			case Enum<?> e -> BitUtils.bitsToBytes(EnumUniverse.of(e.getClass()).bitSize);
+			case Enum<?> e -> EnumUniverse.of(e.getDeclaringClass()).numSize(false).bytes;
 			default -> {
 				var primitiveO = SupportedPrimitive.get(val.getClass());
 				if(primitiveO.isPresent()){
@@ -73,7 +72,7 @@ public abstract class DynamicSupport{
 			case String str -> AutoText.STR_PIPE.write(provider, dest, str);
 			case IOInstance.Unmanaged inst -> ChunkPointer.DYN_PIPE.write(provider, dest, inst.getPointer());
 			case IOInstance inst -> StandardStructPipe.of(inst.getThisStruct()).write(provider, dest, inst);
-			case Enum e -> FlagWriter.writeSingle(dest, EnumUniverse.of(e.getClass()), e);
+			case Enum e -> FlagWriter.writeSingle(dest, EnumUniverse.of(e.getDeclaringClass()), e);
 			case Boolean v -> dest.writeBoolean(v);
 			case Character v -> dest.writeChar2(v);
 			case Float v -> dest.writeFloat4(v);
@@ -166,50 +165,55 @@ public abstract class DynamicSupport{
 	}
 	
 	public static void skipTyp(IOType typDef, DataProvider provider, ContentReader src, GenericContext genericContext) throws IOException{
-		var        typ = typDef.getTypeClass(provider.getTypeDb());
-		NumberSize siz = null;
-		if(typ == Boolean.class) siz = NumberSize.BYTE;
-		else if(typ == Float.class) siz = NumberSize.INT;
-		else if(typ == Double.class) siz = NumberSize.LONG;
-		else if(UtilL.instanceOf(typ, Number.class)){
-			ensureInt(typ);
-			siz = FlagReader.readSingle(src, NumberSize.FLAG_INFO);
-		}
-		if(siz != null){
-			src.skipExact(siz);
+		var typ = typDef.getTypeClass(provider.getTypeDb());
+		if(typ == Boolean.class){
+			src.skipExact(1);
 			return;
 		}
-		
-		if(typ == String.class){
-			AutoText.Info.PIPE.skip(provider, src, genericContext);
+		if(typ == Character.class){
+			src.skipExact(2);
 			return;
 		}
-		if(IOInstance.isInstance(typ)){
-			if(IOInstance.isUnmanaged(typ)){
-				ChunkPointer.DYN_PIPE.skip(provider, src, null);
-			}else{
-				var pipe = StandardStructPipe.of(Struct.ofUnknown(typ));
-				if(!src.optionallySkipExact(pipe.getSizeDescriptor().getFixed(WordSpace.BYTE))){
-					pipe.skip(provider, src, genericContext);
-				}
+		if(UtilL.instanceOf(typ, Number.class)){
+			if(typ == Float.class) src.skipExact(4);
+			else if(typ == Double.class) src.skipExact(8);
+			else if(typ == Byte.class) src.skipExact(1);
+			else if(typ == Short.class) src.skipExact(2);
+			else{
+				ensureInt(typ);
+				src.skipExact(FlagReader.readSingle(src, NumberSize.FLAG_INFO));
 			}
 			return;
 		}
-		
-		if(typ.isEnum()){
-			var universe = EnumUniverse.ofUnknown(typ);
-			universe.numSize(false).skip(src);
+		if(typ == String.class){
+			AutoText.STR_PIPE.skip(provider, src, genericContext);
 			return;
 		}
 		
-		if(typ.isArray() || UtilL.instanceOf(typ, List.class)){
-			readTyp(typDef, provider, src, genericContext);//TODO just skip, don't read
+		if(IOInstance.isUnmanaged(typ)){
+			ChunkPointer.DYN_PIPE.skip(provider, src, null);
+			return;
+		}
+		if(IOInstance.isInstance(typ)){
+			var pipe = StandardStructPipe.of(Struct.ofUnknown(typ));
+			if(!src.optionallySkipExact(pipe.getSizeDescriptor().getFixed(WordSpace.BYTE))){
+				pipe.skip(provider, src, genericContext);
+			}
+			return;
+		}
+		if(typ.isEnum()){
+			src.skipExact(EnumUniverse.ofUnknown(typ).numSize(false));
+			return;
 		}
 		
-		var wrapper = (WrapperStructs.WrapperRes<Object>)WrapperStructs.getWrapperStruct(typ);
+		if(CollectionInfoAnalysis.isTypeCollection(typ)){
+			DynamicCollectionSupport.skipCollection(provider, src, genericContext);
+			return;
+		}
+		
+		var wrapper = WrapperStructs.getWrapperStruct(typ);
 		if(wrapper != null){
-			var pip = StandardStructPipe.of(wrapper.struct());
-			pip.skip(provider, src, genericContext);
+			StandardStructPipe.of(wrapper.struct()).skip(provider, src, genericContext);
 			return;
 		}
 		

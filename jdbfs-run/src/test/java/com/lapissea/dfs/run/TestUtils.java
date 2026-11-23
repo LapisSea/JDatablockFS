@@ -50,7 +50,6 @@ import java.io.Serializable;
 import java.io.UncheckedIOException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Type;
-import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
@@ -523,25 +522,5 @@ public final class TestUtils{
 				return MemoryWalker.CONTINUE;
 			}
 		};
-	}
-	
-	/**
-	 * Writes the value through its pipe into a new chunk and walks it from there, for types the type DB can not
-	 * record as a root.
-	 *
-	 * @return the chunk pointers held by instances the filter accepts
-	 */
-	public static <T extends IOInstance<T>> List<ChunkPointer> walkChunkPointers(Cluster cluster, Class<T> type, T value, Predicate<IOInstance<?>> owner) throws IOException{
-		var chunk = AllocateTicket.bytes(64).submit(cluster);
-		var pipe  = StandardStructPipe.of(type);
-		try(var io = chunk.io()){
-			pipe.write(cluster, io, value);
-		}
-		
-		var found = new ArrayList<ChunkPointer>();
-		var ref   = chunk.getPtr().makeReference();
-		var walk  = new MemoryWalker(cluster, ref.readNew(cluster, pipe, null), ref, pipe, collectChunkPointers(owner, found)).walk();
-		Assertions.assertThat(walk).isEqualTo(MemoryWalker.CONTINUE);
-		return found;
 	}
 }

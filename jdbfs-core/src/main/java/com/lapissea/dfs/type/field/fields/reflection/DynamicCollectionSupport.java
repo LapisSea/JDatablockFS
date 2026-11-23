@@ -209,6 +209,94 @@ public abstract class DynamicCollectionSupport{
 		throw new ShouldNeverHappenError("Case not handled for " + res + " with " + typ.getTypeName());
 	}
 	
+	static void skipCollection(DataProvider provider, ContentReader src, GenericContext genericContext) throws IOException{
+		var info = CollectionInfo.read(provider, src);
+		if(info.length() == 0 || info.layout() == CollectionInfo.Layout.JUST_NULLS) return;
+		
+		if(info.layout() == CollectionInfo.Layout.DYNAMIC){
+			var db    = provider.getTypeDb();
+			var count = skipNullBuffer(src, info);
+			for(int i = 0; i<count; i++){
+				var type = db.fromID(src.readUnsignedInt4Dynamic());
+				DynamicSupport.skipTyp(type, provider, src, genericContext);
+			}
+			return;
+		}
+		
+		var componentType = Utils.typeToRaw(info.constantType());
+		
+		if(componentType.isEnum()){
+			src.skipExact(enumSiz(info));
+			return;
+		}
+		
+		var pTypO = SupportedPrimitive.get(componentType);
+		if(pTypO.isPresent()){
+			var count = info instanceof CollectionInfo.PrimitiveArrayInfo? info.length() : skipNullBuffer(src, info);
+			skipPrimitives(src, count, pTypO.get());
+			return;
+		}
+		
+		var count = skipNullBuffer(src, info);
+		
+		if(IOInstance.isInstance(componentType)){
+			var struct = Struct.ofUnknown(componentType);
+			if(struct instanceof Struct.Unmanaged){
+				for(int i = 0; i<count; i++){
+					ChunkPointer.DYN_PIPE.skip(provider, src, null);
+				}
+				return;
+			}
+			var pip = StandardStructPipe.of(struct);
+			for(int i = 0; i<count; i++){
+				pip.skip(provider, src, genericContext);
+			}
+			return;
+		}
+		
+		if(CollectionInfoAnalysis.isTypeCollection(componentType)){
+			for(int i = 0; i<count; i++){
+				skipCollection(provider, src, genericContext);
+			}
+			return;
+		}
+		
+		//noinspection unchecked
+		var wrapperType = WrapperStructs.getWrapperStruct((Class<Object>)componentType);
+		if(wrapperType != null){
+			var pip = StandardStructPipe.of(wrapperType.struct());
+			for(int i = 0; i<count; i++){
+				pip.skip(provider, src, null);
+			}
+			return;
+		}
+		
+		throw new ShouldNeverHappenError("Case not handled for " + info);
+	}
+	
+	private static int skipNullBuffer(ContentReader src, CollectionInfo info) throws IOException{
+		var nullBuffer = readNullBufferStream(src, info);
+		if(nullBuffer == null) return info.length();
+		int count = 0;
+		try(nullBuffer){
+			for(int i = 0, l = info.length(); i<l; i++){
+				if(nullBuffer.readBoolBit()) count++;
+			}
+		}
+		return count;
+	}
+	
+	private static void skipPrimitives(ContentReader src, int count, SupportedPrimitive pTyp) throws IOException{
+		src.skipExact(switch(pTyp){
+			case DOUBLE -> 8L*count;
+			case FLOAT -> 4L*count;
+			case BOOLEAN -> BitUtils.bitsToBytes(count);
+			case LONG, INT -> FlagReader.readSingle(src, NumberSize.FLAG_INFO).bytes*(long)count;
+			case SHORT, CHAR -> 2L*count;
+			case BYTE -> count;
+		});
+	}
+	
 	
 	private static long primitiveSiz(CollectionInfo info, SupportedPrimitive pTyp, Object val){
 		int actualElements;

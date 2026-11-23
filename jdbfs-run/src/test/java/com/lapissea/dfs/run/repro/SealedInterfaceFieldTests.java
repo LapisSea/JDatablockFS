@@ -5,14 +5,17 @@ import com.lapissea.dfs.core.Cluster;
 import com.lapissea.dfs.core.DataProvider;
 import com.lapissea.dfs.io.content.ContentOutputBuilder;
 import com.lapissea.dfs.io.instancepipe.StandardStructPipe;
+import com.lapissea.dfs.objects.ChunkPointer;
 import com.lapissea.dfs.run.SealedFixtures.Sealed;
 import com.lapissea.dfs.run.TestUtils;
 import com.lapissea.dfs.type.IOInstance;
+import com.lapissea.dfs.type.MemoryWalker;
 import com.lapissea.dfs.type.Struct;
 import com.lapissea.dfs.type.WordSpace;
 import com.lapissea.dfs.type.field.annotations.IOValue;
 import org.testng.annotations.Test;
 
+import java.util.ArrayList;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -64,14 +67,14 @@ public class SealedInterfaceFieldTests{
 		assertThat(Struct.of(NoPointersField.class).getCanHavePointers()).isFalse();
 	}
 
-	/** Written through its pipe, because the type DB can not record a field typed as a sealed interface yet. */
 	@Test
 	public void walkFindsPointersInsideASealedField() throws Exception{
 		var cluster = Cluster.emptyMem();
 		var target  = AllocateTicket.bytes(8).submit(cluster).getPtr();
+		cluster.roots().provide("holder", new SealedField(new Sealed.Pointed(target)));
 		
-		var found = TestUtils.walkChunkPointers(cluster, SealedField.class, new SealedField(new Sealed.Pointed(target)), i -> i instanceof Sealed.Pointed);
-		
+		var found = new ArrayList<ChunkPointer>();
+		assertThat(cluster.rootWalker(TestUtils.collectChunkPointers(i -> i instanceof Sealed.Pointed, found), false).walk()).isEqualTo(MemoryWalker.CONTINUE);
 		assertThat(found).containsExactly(target);
 	}
 

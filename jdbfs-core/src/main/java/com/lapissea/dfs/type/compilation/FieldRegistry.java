@@ -18,6 +18,7 @@ import com.lapissea.dfs.type.field.annotations.IODependency;
 import com.lapissea.dfs.type.field.annotations.IOUnsafeValue;
 import com.lapissea.dfs.type.field.annotations.IOValue;
 import com.lapissea.dfs.type.field.fields.NullFlagCompanyField;
+import com.lapissea.dfs.type.field.fields.reflection.IOFieldOptional;
 import com.lapissea.dfs.type.field.fields.reflection.IOFieldWrapper;
 import com.lapissea.iterableplus.Iters;
 import com.lapissea.iterableplus.Match.Some;
@@ -272,7 +273,8 @@ final class FieldRegistry{
 		
 		var usesUnsafe  = field.hasAnnotation(IOUnsafeValue.class);
 		var makedUnsafe = toCheck.getClass().isAnnotationPresent(IOUnsafeValue.Mark.class);
-		if(usesUnsafe != makedUnsafe){
+		// Optional forwards the annotation to its value field, which is checked on its own
+		if(usesUnsafe != makedUnsafe && !(toCheck instanceof IOFieldOptional)){
 			throw new ShouldNeverHappenError(toCheck.getClass().getTypeName() + " has IOUnsafeValue but the type is not marked as such");
 		}
 		

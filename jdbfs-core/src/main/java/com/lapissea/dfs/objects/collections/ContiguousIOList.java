@@ -156,6 +156,8 @@ public final class ContiguousIOList<T> extends UnmanagedIOList<T, ContiguousIOLi
 			case ValueStorage.SealedInstance<?> instance -> throw new NotImplementedException();
 			case ValueStorage.InlineWrapped<?> inlineWrapped -> throw new NotImplementedException();
 			case ValueStorage.UnknownIDReference<?> inlineWrapped -> throw new NotImplementedException();
+			case ValueStorage.FixedEnum<?> ignored -> throw new UnsupportedOperationException();
+			case ValueStorage.InlineDynamic<?> ignored -> throw new NotImplementedException();
 		};
 	}
 	
@@ -329,6 +331,8 @@ public final class ContiguousIOList<T> extends UnmanagedIOList<T, ContiguousIOLi
 			// Wrapped values such as Duration or Instant are plain data
 			case ValueStorage.InlineWrapped<?> stor -> DynamicWalk.NONE;
 			case ValueStorage.UnknownIDReference<?> stor -> DynamicWalk.INLINE;
+			case ValueStorage.FixedEnum<?> __ -> DynamicWalk.NONE;
+			case ValueStorage.InlineDynamic<?> __ -> throw new NotImplementedException();
 		};
 	}
 	

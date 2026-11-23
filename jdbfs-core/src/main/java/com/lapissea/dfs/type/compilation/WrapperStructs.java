@@ -6,6 +6,7 @@ import com.lapissea.dfs.logging.Log;
 import com.lapissea.dfs.type.IOInstance;
 import com.lapissea.dfs.type.Struct;
 import com.lapissea.dfs.type.field.annotations.IOValue;
+import com.lapissea.iterableplus.Iters;
 import com.lapissea.jorth.BytecodeUtils;
 import com.lapissea.jorth.ClassDefinition;
 import com.lapissea.jorth.exceptions.MalformedJorth;
@@ -15,7 +16,9 @@ import com.lapissea.jorth.lang.type.Visibility;
 import com.lapissea.util.TextUtil;
 
 import java.lang.invoke.MethodHandles;
+import java.lang.reflect.Modifier;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -31,16 +34,31 @@ public final class WrapperStructs{
 	private static final ConcurrentHashMap<Class<?>, WrapperRes<?>> WRAPPER_STRUCT_CACHE = new ConcurrentHashMap<>();
 	private static final Function<Class<?>, WrapperRes<?>>          generateWrapper      = WrapperStructs::generateWrapper;
 	
+	private static final ClassValue<Optional<Class<?>>> STORED_AS = new ClassValue<>(){
+		@Override
+		protected Optional<Class<?>> computeValue(Class<?> type){
+			var wrappers = FieldCompiler.getWrapperTypes();
+			if(wrappers.contains(type)) return Optional.of(type);
+			return Iters.from(wrappers).filter(w -> !Modifier.isFinal(w.getModifiers()) && w.isAssignableFrom(type)).findFirst();
+		}
+	};
+	
 	public static <T> boolean isWrapperType(Class<T> type){
 		return FieldCompiler.getWrapperTypes().contains(type);
 	}
+	
+	public static Class<?> storedWrapperType(Class<?> type){
+		return STORED_AS.get(type).orElse(null);
+	}
+	
 	public static <T> WrapperRes<T> getWrapperStruct(Class<T> type){
-		if(!isWrapperType(type)){
+		var wrapperType = storedWrapperType(type);
+		if(wrapperType == null){
 			return null;
 		}
 		try{
 			//noinspection unchecked
-			return (WrapperRes<T>)WRAPPER_STRUCT_CACHE.computeIfAbsent(type, generateWrapper);
+			return (WrapperRes<T>)WRAPPER_STRUCT_CACHE.computeIfAbsent(wrapperType, generateWrapper);
 		}catch(Throwable e){
 			throw new RuntimeException("Failed to generate wrapper for type: " + type.getTypeName(), e);
 		}

@@ -16,6 +16,7 @@ import com.lapissea.dfs.type.field.fields.RefField;
 import com.lapissea.dfs.type.field.fields.reflection.DynamicCollectionSupport;
 import com.lapissea.dfs.type.field.fields.reflection.DynamicSupport;
 import com.lapissea.dfs.type.field.fields.reflection.IOFieldInlineObject;
+import com.lapissea.dfs.type.field.fields.reflection.IOFieldUnmanagedObjectReference;
 import com.lapissea.dfs.type.field.fields.reflection.InstanceCollection;
 import com.lapissea.util.ShouldNeverHappenError;
 import com.lapissea.util.TextUtil;
@@ -286,6 +287,10 @@ public class MemoryWalker{
 		// A reference field may be declared generically, so the concrete field decides
 		if((kind == INLINE || kind == DYNAMIC) && field instanceof RefField){
 			kind = REFERENCE;
+		}
+		// RefField.getReference has no IO pool, so an unmanaged value kept in one (an Optional's value) is walked by its value
+		if(kind == REFERENCE && field instanceof IOFieldUnmanagedObjectReference && field.isVirtual(IO)){
+			kind = DYNAMIC;
 		}
 		
 		try{

@@ -397,47 +397,9 @@ public class TypeCoverageTests{
 			}
 		};
 		
-		known.add("IOTypeDB.PersistentDB can not record a root whose holder has a sealed interface field: 'Invalid stored class'",
-		          n("sealed interface", PLAIN), n("sealed interface", NULLABLE_FIELD), n("sealed interface", LIST_FIELD), n("sealed interface", OPTIONAL_FIELD));
-		known.add("@IOCompression on a nullable field can not store null: ByteBuffer write fails 'Generator(s) have not been satisfied', byte[] fails the struct integrity check",
-		          n(NULLABLE_FIELD, "compressed ByteBuffer", "compressed byte[]"));
-		known.add("HashIOMap.checkValue (DEBUG_VALIDATION) writes the value to a throwaway provider that can not allocate, so a value with a new @Reference can not be a root or map value",
-		          n(REFERENCE, "Flat", "Nested", "Optional<Flat>"),
-		          n("RefInst", PLAIN), n("RefInst", NULLABLE_FIELD), n("RefInst", GENERIC), n("RefInst", OPTIONAL_FIELD), n("RefInst", ROOT), n("RefInst", MAP_VALUE));
 		known.add("a value with a new @Reference can not be measured before it is written (RefField.ReferenceCompanion.newReferenceWhileMeasuring TODO)",
 		          n(ARRAY_FIELD, "RefInst"), n("RefInst", LIST_FIELD), n("RefInst", REFERENCE), n("RefInst", CONTIGUOUS_LIST),
 		          n("RefInst", LINKED_LIST), n("RefInst", MAP_KEY), n("RefInst", HASH_SET));
-		known.add("IOTreeSet.validate (DEBUG_VALIDATION) expects compareTo to return exactly -1 or 1, these types return other magnitudes",
-		          n(TREE_SET, "Byte", "Short", "Character", "String", "Small enum", "Wide enum", "LocalDate", "LocalDateTime"));
-		known.add("ValueStorage.Primitive.write has no CHAR case, so char list elements are never written",
-		          n(CONTIGUOUS_LIST, "char", "Character"), n("Character", LINKED_LIST));
-		known.add("ValueStorage.makeStorage has no storage for enums, object arrays or ByteBuffer ('is not an IOInstance'), the generic field stores them",
-		          n(ROOT, "Small enum", "Wide enum", "Integer[]", "String[]", "ByteBuffer"),
-		          n(MAP_VALUE, "Small enum", "Wide enum", "Integer[]", "String[]", "ByteBuffer"));
-		known.add("the generic field (DynamicSupport) has no ByteBuffer support: NotImplementedException",
-		          n(GENERIC, "ByteBuffer"));
-		known.add("IOFieldPrimitive FDouble/FFloat instancesEqual uses ==, so a holder with NaN is not equal to its copy (IONode.checkSetValue)",
-		          n(PLAIN, "double", "float"));
-		known.add("IOFieldOptional compares with Optional.equals, so an Optional of an array is never equal to its copy (IONode.checkSetValue)",
-		          n(OPTIONAL_FIELD, "byte[]", "int[]", "float[]", "boolean[]", "Integer[]", "String[]"));
-		known.add("Optional<ByteBuffer>: the inner IOFieldByteBuffer gets HAS_GENERATED_NAME, IOField.legacyFlagCheck throws ShouldNeverHappenError",
-		          n(OPTIONAL_FIELD, "ByteBuffer"));
-		known.add("Optional<Class/Type> with @IOUnsafeValue: IOFieldOptional is not marked unsafe, compile throws ShouldNeverHappenError",
-		          n(OPTIONAL_FIELD, "Class", "Type"));
-		known.add("an unmanaged value inside an Optional field is not walked, scanGarbage reports its chunks as unknown free chunks",
-		          n(OPTIONAL_FIELD, "ContiguousIOList<Integer>", "HashIOMap<Integer, String>"));
-		known.add("a non null @Reference to an immutable Def does not compile: the integrity check allocates a default through " +
-		          "IOFieldObjectReference.newDefault, the Def impl has no empty constructor",
-		          n(REFERENCE, "Def"));
-		known.add("ValueStorage.FixedReferenceSealedInstance element field lacks the DYNAMIC type flag, walking the list (scanGarbage) fails IOField.legacyFlagCheck",
-		          n(CONTIGUOUS_LIST, "sealed class", "sealed interface"));
-		known.add("an array of a sealed interface has no field implementation (List of it does)",
-		          n(ARRAY_FIELD, "sealed interface"));
-		known.add("boxed Byte/Float/Double ignore their VaryingSize: FByteBoxed always writes 1 byte, FFloatBoxed/FDoubleBoxed write with VOID and " +
-		          "drop the value without TooSmall (also in ContiguousIOList elements)",
-		          n(FIXED_VARYING, "Byte", "Float", "Double"));
-		known.add("LocalDate/LocalTime/LocalDateTime with a small VaryingSize: LocalDate drops the value, LocalTime/LocalDateTime throw OutOfBitDepth instead of VaryingSize.TooSmall",
-		          n(FIXED_VARYING, "LocalDate", "LocalTime", "LocalDateTime"));
 		return res;
 	}
 	

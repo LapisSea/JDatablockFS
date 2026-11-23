@@ -2,11 +2,10 @@ package com.lapissea.dfs.objects.collections;
 
 import com.lapissea.dfs.core.DataProvider;
 import com.lapissea.dfs.core.chunk.Chunk;
-import com.lapissea.dfs.exceptions.InvalidGenericArgument;
 import com.lapissea.dfs.internal.HashCommons;
 import com.lapissea.dfs.internal.Preload;
-import com.lapissea.dfs.io.ValueStorage;
-import com.lapissea.dfs.io.impl.MemoryData;
+import com.lapissea.dfs.io.content.ContentInputStream;
+import com.lapissea.dfs.io.content.ContentOutputBuilder;
 import com.lapissea.dfs.io.instancepipe.StandardStructPipe;
 import com.lapissea.dfs.io.instancepipe.StructPipe;
 import com.lapissea.dfs.logging.Log;
@@ -26,6 +25,7 @@ import com.lapissea.dfs.type.field.SizeDescriptor;
 import com.lapissea.dfs.type.field.annotations.IODependency;
 import com.lapissea.dfs.type.field.annotations.IONullability;
 import com.lapissea.dfs.type.field.annotations.IOValue;
+import com.lapissea.dfs.type.field.fields.reflection.DynamicSupport;
 import com.lapissea.iterableplus.Iters;
 import com.lapissea.util.ShouldNeverHappenError;
 
@@ -605,25 +605,34 @@ public class HashIOMap<K, V> extends UnmanagedIOMap<K, V>{
 	}
 	
 	private void checkValue(V value){
-		if(value != null && !(value instanceof IOInstance.Unmanaged)){
-			try{
-				var d    = MemoryData.empty();
-				var link = IOType.of(value.getClass());
-				var vCtx = getGenerics().argAsContext("V");
-				var v    = ValueStorage.makeStorage(DataProvider.newVerySimpleProvider(d), link, vCtx, new ValueStorage.StorageRule.Default());
-				//noinspection unchecked
-				((ValueStorage<V>)v).write(d.io(), value);
-			}catch(InvalidGenericArgument e){
-				Log.smallTrace("Ignored illegal generic argument for {}", value);
-			}catch(Throwable e){
-				String valStr;
-				try{
-					valStr = value.toString();
-				}catch(Throwable e1){
-					valStr = "<" + value.getClass().getSimpleName() + " failed toString: " + e1.getMessage() + ">";
-				}
-				throw new IllegalArgumentException(valStr + " is not a valid value!", e);
+		if(value == null || value instanceof IOInstance.Unmanaged) return;
+		try{
+			var provider = getDataProvider();
+			var db       = provider.getTypeDb();
+			var type     = db.fromID(db.objToID(value));
+			
+			var buff = new ContentOutputBuilder();
+			DynamicSupport.writeValue(provider, buff, value);
+			var bytes = buff.toByteArray();
+			
+			var size = DynamicSupport.calcSize(provider, value);
+			if(size != bytes.length){
+				throw new IllegalStateException("Calculated size " + size + " but wrote " + bytes.length + " bytes");
 			}
+			
+			var src = new ContentInputStream.BA(bytes);
+			DynamicSupport.skipTyp(type, provider, src, null);
+			if(src.available() != 0){
+				throw new IllegalStateException("Skip left " + src.available() + " of " + bytes.length + " bytes");
+			}
+		}catch(Throwable e){
+			String valStr;
+			try{
+				valStr = value.toString();
+			}catch(Throwable e1){
+				valStr = "<" + value.getClass().getSimpleName() + " failed toString: " + e1.getMessage() + ">";
+			}
+			throw new IllegalArgumentException(valStr + " is not a valid value!", e);
 		}
 	}
 	

@@ -557,8 +557,12 @@ public abstract class StructPipe<T extends IOInstance<T>> extends StagedInit imp
 			
 			if(unkownNumAcc != null){
 				for(int i = 0; i<unkownNumAcc.length; i++){
-					var  accessor   = unkownNumAcc[i];
-					var  numberSize = (NumberSize)accessor.get(ioPool, inst);
+					var accessor   = unkownNumAcc[i];
+					var numberSize = (NumberSize)accessor.get(ioPool, inst);
+					if(numberSize == null){
+						throw new FieldIsNull(null, () -> accessor + " value is null");
+					}
+					
 					long multiplier = unkownNumAccMul[i];
 					unkownSum += switch(wordSpace){
 						case BIT -> numberSize.bits();

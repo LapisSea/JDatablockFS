@@ -3,6 +3,7 @@ package com.lapissea.dfs.type.field.fields.reflection;
 import com.lapissea.dfs.core.AllocateTicket;
 import com.lapissea.dfs.core.DataProvider;
 import com.lapissea.dfs.core.chunk.Chunk;
+import com.lapissea.dfs.exceptions.FieldIsNull;
 import com.lapissea.dfs.io.content.ContentReader;
 import com.lapissea.dfs.io.content.ContentWriter;
 import com.lapissea.dfs.io.instancepipe.FixedStructPipe;
@@ -83,7 +84,18 @@ public final class IOFieldObjectReference<T extends IOInstance<T>, ValueType ext
 	
 	@Override
 	protected ValueType newDefault(){
+		if(struct.needsBuilderObj()) return buildDefault();
 		return struct.make();
+	}
+	
+	private ValueType buildDefault(){
+		var builder = struct.getBuilderObjType(false).make();
+		for(var field : builder.getThisStruct().getRealFields()){
+			if(field.isNonNullable() && field.isNull(null, builder)){
+				throw new FieldIsNull(field, () -> "No default for " + struct.cleanName() + ": " + field.getName() + " can not be null");
+			}
+		}
+		return builder.build();
 	}
 	
 	@Override
@@ -105,7 +117,7 @@ public final class IOFieldObjectReference<T extends IOInstance<T>, ValueType ext
 			return switch(getNullability()){
 				case NULLABLE -> null;
 				case NOT_NULL -> throw new NullPointerException();
-				case DEFAULT_IF_NULL -> struct.make();
+				case DEFAULT_IF_NULL -> newDefault();
 			};
 		}
 		return readNew.readNew(provider, instancePipe, makeContext(genericContext));
@@ -115,7 +127,7 @@ public final class IOFieldObjectReference<T extends IOInstance<T>, ValueType ext
 	public void write(VarPool<T> ioPool, DataProvider provider, ContentWriter dest, T instance) throws IOException{
 		var val = get(ioPool, instance);
 		if(val == null && getNullability() == IONullability.Mode.DEFAULT_IF_NULL){
-			val = struct.make();
+			val = newDefault();
 		}
 		var ref = getReference(instance);
 		if(val != null && (ref == null || ref.isNull())){

@@ -99,9 +99,10 @@ public class OptionalInstanceWalkTests{
 	public void walkFindsPointersInsideASealedOptional() throws Exception{
 		var cluster = Cluster.emptyMem();
 		var target  = AllocateTicket.bytes(8).submit(cluster).getPtr();
+		cluster.roots().provide("holder", new SealedHolder(Optional.of(new Sealed.Pointed(target))));
 		
-		var found = TestUtils.walkChunkPointers(cluster, SealedHolder.class, new SealedHolder(Optional.of(new Sealed.Pointed(target))), i -> i instanceof Sealed.Pointed);
-		
+		var found = new ArrayList<ChunkPointer>();
+		assertThat(cluster.rootWalker(TestUtils.collectChunkPointers(i -> i instanceof Sealed.Pointed, found), false).walk()).isEqualTo(MemoryWalker.CONTINUE);
 		assertThat(found).containsExactly(target);
 	}
 	

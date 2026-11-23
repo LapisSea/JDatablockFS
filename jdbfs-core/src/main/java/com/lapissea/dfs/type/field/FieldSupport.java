@@ -40,7 +40,7 @@ public final class FieldSupport{
 		var acc = field.getAccessor();
 		var id  = acc.getTypeID();
 		return switch(id){
-			case ID_OBJECT -> Objects.hashCode(field.get(ioPool, instance));
+			case ID_OBJECT -> deepHash(field.get(ioPool, instance));
 			case ID_INT -> Integer.hashCode(acc.getInt(ioPool, instance));
 			case ID_LONG -> Long.hashCode(acc.getLong(ioPool, instance));
 			case ID_DOUBLE -> Double.hashCode(acc.getDouble(ioPool, instance));
@@ -60,8 +60,8 @@ public final class FieldSupport{
 			case ID_OBJECT -> instancesEqualObject(field, ioPool1, inst1, ioPool2, inst2);
 			case ID_INT -> acc.getInt(ioPool1, inst1) == acc.getInt(ioPool2, inst2);
 			case ID_LONG -> acc.getLong(ioPool1, inst1) == acc.getLong(ioPool2, inst2);
-			case ID_DOUBLE -> acc.getDouble(ioPool1, inst1) == acc.getDouble(ioPool2, inst2);
-			case ID_FLOAT -> acc.getFloat(ioPool1, inst1) == acc.getFloat(ioPool2, inst2);
+			case ID_DOUBLE -> Double.doubleToLongBits(acc.getDouble(ioPool1, inst1)) == Double.doubleToLongBits(acc.getDouble(ioPool2, inst2));
+			case ID_FLOAT -> Float.floatToIntBits(acc.getFloat(ioPool1, inst1)) == Float.floatToIntBits(acc.getFloat(ioPool2, inst2));
 			case ID_SHORT -> acc.getShort(ioPool1, inst1) == acc.getShort(ioPool2, inst2);
 			case ID_BYTE -> acc.getByte(ioPool1, inst1) == acc.getByte(ioPool2, inst2);
 			case ID_BOOLEAN -> acc.getBoolean(ioPool1, inst1) == acc.getBoolean(ioPool2, inst2);
@@ -97,6 +97,9 @@ public final class FieldSupport{
 			if(o2.getClass().isArray()){
 				return areArraysEqual(o1, o2);
 			}
+			if(o2 instanceof Optional<?> p2 && o1 instanceof Optional<?> p1){
+				return areEqual(p1.orElse(null), p2.orElse(null));
+			}
 			if(o2 instanceof Collection<?> c2 && o1 instanceof Collection<?> c1){
 				if(c2.size() != c1.size()) return false;
 				var i1 = c1.iterator();
@@ -113,6 +116,32 @@ public final class FieldSupport{
 		}
 		
 		return Objects.equals(o1, o2);
+	}
+	
+	private static int deepHash(Object o){
+		return switch(o){
+			case null -> 0;
+			case Object[] arr -> {
+				int h = 1;
+				for(var e : arr) h = 31*h + deepHash(e);
+				yield h;
+			}
+			case List<?> list -> {
+				int h = 1;
+				for(var e : list) h = 31*h + deepHash(e);
+				yield h;
+			}
+			case Optional<?> opt -> deepHash(opt.orElse(null));
+			case byte[] arr -> Arrays.hashCode(arr);
+			case short[] arr -> Arrays.hashCode(arr);
+			case int[] arr -> Arrays.hashCode(arr);
+			case long[] arr -> Arrays.hashCode(arr);
+			case float[] arr -> Arrays.hashCode(arr);
+			case double[] arr -> Arrays.hashCode(arr);
+			case char[] arr -> Arrays.hashCode(arr);
+			case boolean[] arr -> Arrays.hashCode(arr);
+			default -> o.hashCode();
+		};
 	}
 	
 	private static boolean areArraysEqual(Object o1, Object o2){
@@ -358,7 +387,7 @@ public final class FieldSupport{
 		var typeGen = accessor.getGenericType(null);
 		var type    = accessor.getType();
 		if(type == ByteBuffer.class){
-			return HAS_NO_POINTERS_FLAG;
+			return typeFlags|HAS_NO_POINTERS_FLAG;
 		}
 		if(type == Optional.class){
 			typeGen = IOFieldTools.unwrapOptionalTypeRequired(typeGen);

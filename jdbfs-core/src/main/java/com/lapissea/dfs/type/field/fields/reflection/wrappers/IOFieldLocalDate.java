@@ -77,7 +77,8 @@ public final class IOFieldLocalDate<CTyp extends IOInstance<CTyp>> extends IOFie
 	@Override
 	protected void writeValue(DataProvider provider, ContentWriter dest, LocalDate value) throws IOException{
 		if(varSize != null){
-			varSize.size.write(dest, value.toEpochDay());
+			var day = value.toEpochDay();
+			varSize.safeSize(NumberSize.bySizeSigned(day)).writeSigned(dest, day);
 		}else{
 			dest.writeInt8Dynamic(value.toEpochDay());
 		}
@@ -107,7 +108,7 @@ public final class IOFieldLocalDate<CTyp extends IOInstance<CTyp>> extends IOFie
 	public void injectReadValue(CodeBlock body, AccessMap accessMap) throws MalformedJorth{
 		body.call(LocalDate.class, "ofEpochDay", arg -> {
 			if(varSize != null){
-				varSize.size.readIntConst(arg, true);
+				varSize.size.readConst(arg, true);
 			}else{
 				arg.get("src").call("readInt8Dynamic");
 			}

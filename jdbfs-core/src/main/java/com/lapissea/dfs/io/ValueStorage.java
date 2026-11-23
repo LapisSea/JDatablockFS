@@ -6,6 +6,9 @@ import com.lapissea.dfs.core.AllocateTicket;
 import com.lapissea.dfs.core.DataProvider;
 import com.lapissea.dfs.core.chunk.ChunkChainIO;
 import com.lapissea.dfs.exceptions.UnsupportedStructLayout;
+import com.lapissea.dfs.io.bit.EnumUniverse;
+import com.lapissea.dfs.io.bit.FlagReader;
+import com.lapissea.dfs.io.bit.FlagWriter;
 import com.lapissea.dfs.io.content.ContentReader;
 import com.lapissea.dfs.io.instancepipe.BaseFixedStructPipe;
 import com.lapissea.dfs.io.instancepipe.FieldDependency;
@@ -15,6 +18,7 @@ import com.lapissea.dfs.io.instancepipe.ObjectPipe;
 import com.lapissea.dfs.io.instancepipe.StandardStructPipe;
 import com.lapissea.dfs.io.instancepipe.StructPipe;
 import com.lapissea.dfs.objects.ChunkPointer;
+import com.lapissea.dfs.objects.CollectionInfoAnalysis;
 import com.lapissea.dfs.objects.NumberSize;
 import com.lapissea.dfs.objects.Reference;
 import com.lapissea.dfs.objects.TypedReference;
@@ -27,12 +31,12 @@ import com.lapissea.dfs.type.RuntimeType;
 import com.lapissea.dfs.type.Struct;
 import com.lapissea.dfs.type.SupportedPrimitive;
 import com.lapissea.dfs.type.WordSpace;
-import com.lapissea.dfs.type.compilation.FieldCompiler;
 import com.lapissea.dfs.type.compilation.WrapperStructs;
 import com.lapissea.dfs.type.field.BasicSizeDescriptor;
 import com.lapissea.dfs.type.field.FieldSet;
 import com.lapissea.dfs.type.field.IOField;
 import com.lapissea.dfs.type.field.SizeDescriptor;
+import com.lapissea.dfs.type.field.StoragePool;
 import com.lapissea.dfs.type.field.VaryingSize;
 import com.lapissea.dfs.type.field.access.FieldAccessor;
 import com.lapissea.dfs.type.field.fields.NoIOField;
@@ -223,7 +227,8 @@ public sealed interface ValueStorage<T>{
 					if(!valueReference.isNull()){
 						ptrs.add(valueReference.getPtr());
 						
-						if(dereferenceWrite && instance == root && field.nullable()){
+						// An IO pool value is regenerated from its owner on write, so clearing it alone does nothing
+						if(dereferenceWrite && instance == root && field.nullable() && !field.isVirtual(StoragePool.IO)){
 							field.set(null, instance, null);
 							field.setReference(instance, Reference.NULL);
 							dirty = true;
@@ -540,6 +545,7 @@ public sealed interface ValueStorage<T>{
 		@Override
 		public void write(RandomIO dest, T src) throws IOException{
 			switch(type){
+				case null -> throw new NullPointerException();
 				case DOUBLE -> dest.writeFloat8((Double)src);
 				case FLOAT -> dest.writeFloat4((Float)src);
 				case LONG -> dest.writeInt8((Long)src);
@@ -547,6 +553,7 @@ public sealed interface ValueStorage<T>{
 				case SHORT -> dest.writeInt2((Short)src);
 				case BYTE -> dest.writeInt1((Byte)src);
 				case BOOLEAN -> dest.writeBoolean((Boolean)src);
+				case CHAR -> dest.writeChar2((Character)src);
 			}
 		}
 		@Override
@@ -1230,6 +1237,104 @@ public sealed interface ValueStorage<T>{
 		}
 	}
 	
+	final class FixedEnum<T extends Enum<T>> implements ValueStorage<T>{
+		
+		private final EnumUniverse<T> universe;
+		private final RuntimeType<T>  type;
+		private final long            size;
+		
+		public FixedEnum(Class<T> type){
+			universe = EnumUniverse.of(type);
+			this.type = RuntimeType.of(type);
+			size = universe.numSize(false).bytes;
+		}
+		
+		@Override
+		public T readNew(ContentReader src) throws IOException{
+			return FlagReader.readSingle(src, universe);
+		}
+		@Override
+		public void write(RandomIO dest, T src) throws IOException{
+			FlagWriter.writeSingle(dest, universe, Objects.requireNonNull(src));
+		}
+		@Override
+		public List<ChunkPointer> notifyRemoval(RandomIO io, boolean dereferenceWrite){ return List.of(); }
+		@Override
+		public boolean needsRemoval(){
+			return false;
+		}
+		
+		@Override
+		public long inlineSize(){
+			return size;
+		}
+		
+		@Override
+		public <I extends IOInstance<I>> IOField<I, T> field(FieldAccessor<I> accessor, UnsafeSupplier<RandomIO, IOException> ioAt){
+			return new NoIOField<>(accessor, SizeDescriptor.Fixed.of(size));
+		}
+		@Override
+		public RuntimeType<T> getType(){
+			return type;
+		}
+	}
+	
+	/// Stores a value of a known type the way a generic field does, minus the type ID.
+	final class InlineDynamic<T> implements ValueStorage<T>{
+		
+		private final DataProvider   provider;
+		private final IOType         typeDef;
+		private final GenericContext generics;
+		private final RuntimeType<T> type;
+		
+		public InlineDynamic(DataProvider provider, IOType typeDef, GenericContext generics, Class<T> type){
+			this.provider = provider;
+			this.typeDef = typeDef;
+			this.generics = generics;
+			this.type = RuntimeType.of(type);
+		}
+		
+		@Override
+		public BasicSizeDescriptor<T, ?> getSizeDescriptor(){
+			return BasicSizeDescriptor.Unknown.of(
+				WordSpace.BYTE, 0, OptionalLong.empty(),
+			                                      (pool, prov, src) -> DynamicSupport.calcSize(prov, src)
+			);
+		}
+		
+		@SuppressWarnings("unchecked")
+		@Override
+		public T readNew(ContentReader src) throws IOException{
+			return (T)DynamicSupport.readTyp(typeDef, provider, src, generics);
+		}
+		@Override
+		public void write(RandomIO dest, T src) throws IOException{
+			DynamicSupport.writeValue(provider, dest, Objects.requireNonNull(src));
+		}
+		@Override
+		public List<ChunkPointer> notifyRemoval(RandomIO io, boolean dereferenceWrite){ return List.of(); }
+		@Override
+		public boolean needsRemoval(){
+			return false;
+		}
+		
+		@Override
+		public long inlineSize(){
+			return -1;
+		}
+		
+		@Override
+		public <I extends IOInstance<I>> IOField<I, T> field(FieldAccessor<I> accessor, UnsafeSupplier<RandomIO, IOException> ioAt){
+			return new NoIOField<>(accessor, SizeDescriptor.Unknown.of(WordSpace.BYTE, 0, OptionalLong.empty(), (ioPool, prov, value) -> {
+				return DynamicSupport.calcSize(prov, accessor.get(ioPool, value));
+			}));
+		}
+		@Override
+		public RuntimeType<T> getType(){
+			return type;
+		}
+	}
+	
 	sealed interface StorageRule{
 		record Default() implements StorageRule{ }
 		
@@ -1238,6 +1343,7 @@ public sealed interface ValueStorage<T>{
 		record VariableFixed(VaryingSize.Provider provider) implements StorageRule{ }
 	}
 	
+	@SuppressWarnings({"unchecked", "rawtypes"})
 	static ValueStorage<?> makeStorage(DataProvider provider, IOType typeDef, GenericContext generics, StorageRule rule){
 		Class<?> clazz = typeDef.getTypeClass(provider.getTypeDb());
 		if(DEBUG_VALIDATION){
@@ -1272,9 +1378,24 @@ public sealed interface ValueStorage<T>{
 			};
 		}
 		
-		if(FieldCompiler.getWrapperTypes().contains(clazz)){
+		var wrapperType = WrapperStructs.storedWrapperType(clazz);
+		if(wrapperType != null){
 			return switch(rule){
-				case StorageRule.Default ignored -> new InlineWrapped<>(provider, clazz);
+				case StorageRule.Default ignored -> new InlineWrapped<>(provider, wrapperType);
+				case StorageRule.FixedOnly ignored -> throw new NotImplementedException();//TODO
+				case StorageRule.VariableFixed conf -> throw new NotImplementedException();//TODO
+			};
+		}
+		
+		if(Enum.class.isAssignableFrom(clazz) && clazz != Enum.class){
+			// A constant with a body is an anonymous subclass of its enum
+			var enumType = clazz.isEnum()? clazz : clazz.getSuperclass();
+			return new FixedEnum<>((Class<Enum>)enumType);
+		}
+		
+		if(CollectionInfoAnalysis.isTypeCollection(clazz)){
+			return switch(rule){
+				case StorageRule.Default ignored -> new InlineDynamic<>(provider, typeDef, generics, clazz);
 				case StorageRule.FixedOnly ignored -> throw new NotImplementedException();//TODO
 				case StorageRule.VariableFixed conf -> throw new NotImplementedException();//TODO
 			};

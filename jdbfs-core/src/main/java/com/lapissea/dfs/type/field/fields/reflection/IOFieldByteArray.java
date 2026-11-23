@@ -19,6 +19,7 @@ import com.lapissea.dfs.type.field.annotations.IOCompression;
 import com.lapissea.dfs.type.field.annotations.IONullability;
 import com.lapissea.dfs.type.field.annotations.IOValue;
 import com.lapissea.dfs.type.field.fields.NullFlagCompanyField;
+import com.lapissea.jorth.CodeArg;
 import com.lapissea.jorth.CodeBlock;
 import com.lapissea.jorth.exceptions.MalformedJorth;
 
@@ -112,6 +113,7 @@ public final class IOFieldByteArray<T extends IOInstance<T>> extends NullFlagCom
 			@Override
 			public byte[] generate(VarPool<T> ioPool, DataProvider provider, T instance, boolean allowExternalMod){
 				byte[] raw = get(ioPool, instance);
+				//The null flag carries null, pack still needs a value
 				return raw == null? new byte[0] : compression.pack(raw);
 			}
 		}));
@@ -131,6 +133,10 @@ public final class IOFieldByteArray<T extends IOInstance<T>> extends NullFlagCom
 	@Override
 	public void read(VarPool<T> ioPool, DataProvider provider, ContentReader src, T instance, GenericContext genericContext) throws IOException{
 		if(compression != null){
+			if(nullable() && getIsNull(ioPool, instance)){
+				set(ioPool, instance, null);
+				return;
+			}
 			byte[] data;
 			try{
 				data = compression.unpack(compressed.get(ioPool, instance));
@@ -163,14 +169,22 @@ public final class IOFieldByteArray<T extends IOInstance<T>> extends NullFlagCom
 		if(compression != null){
 			var unpackedBytes = accessMap.temporaryLocalField(byte[].class, "unpackedBytes", body);
 			
-			body.tryRun(bod -> {
-				    bod.get(IOCompression.Type.class, compression.name())
-				       .call("unpack", args -> accessMap.get(compressed, args))
-				       .set(unpackedBytes);
-			    })
-			    .tryCatch(IOException.class, b -> {
-				    b.throwNew(IOException.class, this + " has invalid data");
-			    });
+			CodeArg unpack = blk -> {
+				blk.tryRun(bod -> {
+					   bod.get(IOCompression.Type.class, compression.name())
+					      .call("unpack", args -> accessMap.get(compressed, args))
+					      .set(unpackedBytes);
+				   })
+				   .tryCatch(IOException.class, b -> {
+					   b.throwNew(IOException.class, this + " has invalid data");
+				   });
+			};
+			if(nullable()){
+				accessMap.get(isNull, body);
+				body.ifTrue(b -> b.nullVal(byte[].class).set(unpackedBytes)).elseRun(unpack);
+			}else{
+				unpack.accept(body);
+			}
 			
 			accessMap.set(getAccessor(), body, b -> b.get(unpackedBytes));
 			return;

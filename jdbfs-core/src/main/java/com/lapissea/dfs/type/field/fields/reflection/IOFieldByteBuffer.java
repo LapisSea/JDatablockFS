@@ -20,6 +20,7 @@ import com.lapissea.dfs.type.field.annotations.IOCompression;
 import com.lapissea.dfs.type.field.annotations.IONullability;
 import com.lapissea.dfs.type.field.annotations.IOValue;
 import com.lapissea.dfs.type.field.fields.NullFlagCompanyField;
+import com.lapissea.jorth.CodeArg;
 import com.lapissea.jorth.CodeBlock;
 import com.lapissea.jorth.exceptions.MalformedJorth;
 
@@ -103,7 +104,8 @@ public final class IOFieldByteBuffer<T extends IOInstance<T>> extends NullFlagCo
 				@Override
 				public byte[] generate(VarPool<T> ioPool, DataProvider provider, T instance, boolean allowExternalMod){
 					ByteBuffer raw = get(ioPool, instance);
-					if(raw == null) return null;
+					//The null flag carries null, pack still needs a value
+					if(raw == null) return new byte[0];
 					byte[] bytes;
 					if(raw.hasArray() && raw.arrayOffset() == 0 && raw.capacity() == raw.array().length){
 						bytes = raw.array();
@@ -138,6 +140,10 @@ public final class IOFieldByteBuffer<T extends IOInstance<T>> extends NullFlagCo
 	}
 	@Override
 	public void read(VarPool<T> ioPool, DataProvider provider, ContentReader src, T instance, GenericContext genericContext) throws IOException{
+		if(compression != null && nullable() && getIsNull(ioPool, instance)){
+			set(ioPool, instance, null);
+			return;
+		}
 		var modifiable = this.modifiable.getValue(ioPool, instance);
 		if(compression != null){
 			var data = compression.unpack(compressed.get(ioPool, instance));
@@ -172,13 +178,21 @@ public final class IOFieldByteBuffer<T extends IOInstance<T>> extends NullFlagCo
 		if(compression != null){
 			var res = accessMap.temporaryLocalField(ByteBuffer.class, "unpackedBuffer", body);
 			
-			body.call(ByteBuffer.class, "wrap", args -> {
-				args.get(IOCompression.Type.class, compression.name())
-				    .call("unpack", data -> accessMap.get(compressed, data));
-			}).set(res);
-			
-			accessMap.get(modifiable, body);
-			body.ifFalse(b -> b.get(res).call("asReadOnlyBuffer").set(res));
+			CodeArg unpack = bod -> {
+				bod.call(ByteBuffer.class, "wrap", args -> {
+					args.get(IOCompression.Type.class, compression.name())
+					    .call("unpack", data -> accessMap.get(compressed, data));
+				}).set(res);
+				
+				accessMap.get(modifiable, bod);
+				bod.ifFalse(b -> b.get(res).call("asReadOnlyBuffer").set(res));
+			};
+			if(nullable()){
+				accessMap.get(isNull, body);
+				body.ifTrue(b -> b.nullVal(ByteBuffer.class).set(res)).elseRun(unpack);
+			}else{
+				unpack.accept(body);
+			}
 			accessMap.set(getAccessor(), body, b -> b.get(res));
 			return;
 		}
