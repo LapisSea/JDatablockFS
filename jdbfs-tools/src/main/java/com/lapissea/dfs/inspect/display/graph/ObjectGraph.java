@@ -16,7 +16,6 @@ import com.lapissea.dfs.utils.RawRandom;
 import com.lapissea.iterableplus.Iters;
 import com.lapissea.util.Rand;
 import com.lapissea.util.TextUtil;
-import com.lapissea.util.UtilL;
 
 import java.awt.Color;
 import java.io.IOException;
@@ -24,8 +23,6 @@ import java.util.*;
 import java.util.function.Consumer;
 import java.util.function.IntFunction;
 import java.util.regex.Pattern;
-import java.util.stream.IntStream;
-import java.util.stream.Stream;
 
 public final class ObjectGraph{
 	public record View(int width, int height, double mouseX, double mouseY, boolean middleDown, boolean rightDown){
@@ -352,8 +349,13 @@ public final class ObjectGraph{
 			error = e;
 		}finally{
 			bubbleDeep(root, n -> n.children.removeIf(ref -> {
-				if(!ref.touched && ref.placed) undead.add(ref);
-				return !ref.touched;
+				if(ref.touched) return false;
+				n.byName.remove(ref.refName, ref);
+				if(ref.placed){
+					undead.add(ref);
+					n.retiringChildren++;
+				}
+				return true;
 			}));
 			
 			activeReferences.clear();
@@ -365,8 +367,10 @@ public final class ObjectGraph{
 	
 	public static final class Bubble{
 		
-		private final List<Bubble> children = new ArrayList<>();
-		private final Bubble       parent;
+		private final List<Bubble>        children = new ArrayList<>();
+		private final Map<String, Bubble> byName   = new HashMap<>();
+		private       int                 retiringChildren;
+		private final Bubble              parent;
 		
 		private long pos;
 		private long offset;
@@ -482,32 +486,38 @@ public final class ObjectGraph{
 		}
 		
 		public Bubble child(List<Bubble> undead, String name){
-			var opt = children.stream().filter(n -> n.refName.equals(name)).findAny().map(n -> {
-				n.touched = true;
-				return n;
-			});
+			var existing = byName.get(name);
+			if(existing != null){
+				existing.touched = true;
+				return existing;
+			}
 			
-			if(opt.isEmpty()){
-				var index = IntStream.range(0, undead.size()).filter(i -> {
+			if(retiringChildren>0){
+				for(int i = 0; i<undead.size(); i++){
 					var b = undead.get(i);
-					return b.parent == this && b.refName.equals(name);
-				}).findAny();
-				
-				if(index.isPresent()){
-					var alive = undead.remove(index.getAsInt());
-					alive.touched = true;
-					children.add(alive);
-					return alive;
+					if(b.parent != this || !b.refName.equals(name)){
+						continue;
+					}
+					
+					undead.remove(i);
+					
+					retiringChildren--;
+					b.touched = true;
+					
+					children.add(b);
+					byName.put(name, b);
+					
+					return b;
 				}
 			}
 			
-			if(opt.isEmpty()){
-				var ne = new Bubble(this, name, x + (Rand.d() - 0.5)*10, y + (Rand.d() - 0.5)*10);
-				ne.placed = placed;
-				children.add(ne);
-				return ne;
-			}
-			return opt.get();
+			var ne = new Bubble(this, name, x + (Rand.d() - 0.5)*10, y + (Rand.d() - 0.5)*10);
+			ne.placed = placed;
+			
+			children.add(ne);
+			byName.put(name, ne);
+			
+			return ne;
 		}
 		
 		public int deepChildCount(){
@@ -535,7 +545,9 @@ public final class ObjectGraph{
 			undead.age -= 0.008;
 			bubbleDeep(undead, b -> b.age = undead.age);
 			updateBubbles(undead, true);
-			return undead.age<0;
+			if(undead.age>=0) return false;
+			if(undead.parent != null) undead.parent.retiringChildren--;
+			return true;
 		});
 		
 		updateZoom();
@@ -710,26 +722,45 @@ public final class ObjectGraph{
 				push(bubble, ref, xOff*ageFac, yOff*ageFac);
 			}
 		};
-		fromRadius(spatialMap, posIndexSize, bubble.x, bubble.y, maxDst + radius + MAX_RADIUS).forEach(c);
+		forNearest(spatialMap, posIndexSize, bubble.x, bubble.y, maxDst + radius + MAX_RADIUS, System.identityHashCode(bubble) + (int)relaxationSteps, c);
 	}
 	
-	private Stream<Bubble> fromRadius(Map<PosIndex, List<Bubble>> spatialMap, float posIndexSize, double xOrigin, double yOrigin, double rad){
-		var bIndex   = new PosIndex((int)(xOrigin/posIndexSize), (int)(yOrigin/posIndexSize));
-		var indexRad = (int)Math.ceil(rad/posIndexSize) + 1;
+	private static final int NEAREST_NEIGHBORS = 256;
+	
+	private static void forNearest(Map<PosIndex, List<Bubble>> spatialMap, float posIndexSize, double xOrigin, double yOrigin, double rad, int seed, Consumer<Bubble> action){
+		int cx      = (int)(xOrigin/posIndexSize), cy = (int)(yOrigin/posIndexSize);
+		int maxRing = (int)Math.ceil(rad/posIndexSize) + 1;
 		
-		return IntStream.range(bIndex.x - indexRad, bIndex.x + indexRad)
-		                .mapToObj(x -> IntStream.range(bIndex.y - indexRad, bIndex.y + indexRad)
-		                                        .mapToObj(y -> new PosIndex(x, y)))
-		                .flatMap(s -> s)
-		                .filter(i -> {
-			                var x    = i.x*posIndexSize;
-			                var y    = i.y*posIndexSize;
-			                var dx   = xOrigin - x;
-			                var dy   = yOrigin - y;
-			                var dist = Math.sqrt(dx*dx + dy*dy) - posIndexSize*UtilL.SQRT2D*2;
-			                return !(dist>rad);
-		                })
-		                .flatMap(index -> spatialMap.getOrDefault(index, List.of()).stream());
+		int visited = 0;
+		for(int ring = 0; ring<=maxRing; ring++){
+			for(int x = cx - ring; x<=cx + ring; x++){
+				// Top and bottom rows of the ring are whole, the sides skip the corners they share with them
+				boolean edge = x == cx - ring || x == cx + ring;
+				
+				for(int y = cy - ring; y<=cy + ring; y += (edge || ring == 0? 1 : ring*2)){
+					var bucket = spatialMap.get(new PosIndex(x, y));
+					if(bucket == null){
+						continue;
+					}
+					
+					int size = bucket.size(), left = Math.max(1, NEAREST_NEIGHBORS - visited);
+					
+					if(size<=left){
+						for(var b : bucket){
+							action.accept(b);
+						}
+						visited += size;
+					}else{
+						int stride = Math.ceilDiv(size, left);
+						for(int i = Math.floorMod(seed, stride); i<size; i += stride){
+							action.accept(bucket.get(i));
+						}
+						visited += left;
+					}
+				}
+			}
+			if(visited>=NEAREST_NEIGHBORS) return;
+		}
 	}
 	
 	private void attractConnections(Bubble bubble){
