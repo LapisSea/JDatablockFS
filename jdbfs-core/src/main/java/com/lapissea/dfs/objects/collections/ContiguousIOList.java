@@ -498,6 +498,11 @@ public final class ContiguousIOList<T> extends UnmanagedIOList<T, ContiguousIOLi
 			// Trigger any VaryingSize widening while the layout is still unshifted. TooSmall retry inside writeAt
 			// assumes coherent state, not mid insertion
 			writeAt(size(), value);
+			if(storage.needsRemoval()){
+				try(var io = ioAtElement(size())){
+					getDataProvider().getMemoryManager().freeChains(storage.notifyRemoval((RandomIO)io, true));
+				}
+			}
 			forwardDup(index);
 			writeAt(index, value, size() + 1);
 			deltaSize(1);

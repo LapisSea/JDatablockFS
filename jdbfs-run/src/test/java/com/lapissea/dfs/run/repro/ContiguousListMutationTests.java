@@ -14,6 +14,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 
+import static com.lapissea.dfs.core.DefragmentManager.FreeFoundAction.ERROR;
 import static org.assertj.core.api.Assertions.assertThat;
 
 public class ContiguousListMutationTests{
@@ -52,6 +53,26 @@ public class ContiguousListMutationTests{
 	private static void assertValues(ContiguousIOList<Element> list, List<Integer> expected) throws IOException{
 		assertThat(list.size()).isEqualTo(expected.size());
 		assertThat(list.iterator().toList().stream().map(Element::value).toList()).containsExactlyElementsOf(expected);
+	}
+	
+	@IOValue
+	public static class Named extends IOInstance.Managed<Named>{
+		private final String name;
+		public Named(String name){ this.name = name; }
+		public String name()     { return name; }
+	}
+	
+	@Test
+	public void insertByReferenceDoesNotLeak() throws IOException{
+		var                     cluster = Cluster.emptyMem();
+		ContiguousIOList<Named> list    = cluster.roots().request("list", ContiguousIOList.class, Named.class);
+		list.addAll(List.of(new Named("b"), new Named("d")));
+		list.add(0, new Named("a"));
+		list.add(2, new Named("c"));
+		list.add(1, new Named("ab"));
+		
+		assertThat(list.iterator().toList().stream().map(Named::name).toList()).containsExactly("a", "ab", "b", "c", "d");
+		cluster.scanGarbage(ERROR);
 	}
 	
 	@DataProvider
