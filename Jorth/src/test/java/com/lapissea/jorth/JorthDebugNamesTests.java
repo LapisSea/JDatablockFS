@@ -14,6 +14,7 @@ import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.List;
 
+import static com.lapissea.jorth.ClassDefinition.DebugEmitLevel.LIMITED;
 import static org.assertj.core.api.Assertions.assertThat;
 
 public class JorthDebugNamesTests{
@@ -42,6 +43,7 @@ public class JorthDebugNamesTests{
 	@Test
 	public void parameterNamesAreAvailableThroughReflection() throws Exception{
 		var cls = TestUtils.generateAndLoadInstanceSimple("test.DebugParameters", cd -> {
+			cd.debugEmitLevel(LIMITED);
 			cd.function("run").staticAcc().arg(long.class, "count").arg(String.class, "message").body();
 			cd.function("instance").arg(double.class, "value").body();
 		});
@@ -54,11 +56,13 @@ public class JorthDebugNamesTests{
 	@Test
 	public void abstractAndEnumParameters() throws Exception{
 		var api = TestUtils.generateAndLoadInstanceSimple("test.DebugInterface", cd -> {
+			cd.debugEmitLevel(LIMITED);
 			cd.type(ClassType.INTERFACE);
 			cd.function("accept").arg(String.class, "message");
 		});
 		assertThat(api.getMethod("accept", String.class).getParameters()[0].getName()).isEqualTo("message");
 		var enumeration = TestUtils.generateAndLoadInstanceSimple("test.DebugEnum", cd -> {
+			cd.debugEmitLevel(LIMITED);
 			cd.type(ClassType.ENUM);
 			cd.instanceInit().arg(int.class, "code").body();
 			cd.enumConstant("ONE", c -> c.val(1));
@@ -72,7 +76,7 @@ public class JorthDebugNamesTests{
 	
 	@Test
 	public void localScopesSurviveSlotReuseAndLazyBlocks() throws Exception{
-		var cd   = new ClassDefinition(null).name(ClassName.dotted("test.DebugLocals"));
+		var cd   = new ClassDefinition(null).debugEmitLevel(LIMITED).name(ClassName.dotted("test.DebugLocals"));
 		var body = cd.function("run").arg(long.class, "count").body();
 		body.val(1L).setIntoNewVar("first").get("first").pop().forgetVar("first");
 		body.scope(c -> c.val(2.0).setIntoNewVar("nested").get("nested").pop());

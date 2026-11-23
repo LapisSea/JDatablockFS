@@ -23,6 +23,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
+import static com.lapissea.dfs.config.GlobalConfig.DEBUG_VALIDATION;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -162,7 +163,8 @@ public class MemoryManagerConcurrencyTests{
 		}
 		memory.free(chunk);
 		other.getMemoryManager().free(otherChunk);
-		assertThatThrownBy(chunk::io).isInstanceOf(CacheOutOfSync.class);
+		// Stale chunks are only detected by the debug cache check
+		if(DEBUG_VALIDATION) assertThatThrownBy(chunk::io).isInstanceOf(CacheOutOfSync.class);
 		var replacement = AllocateTicket.bytes(64).submit(cluster);
 		try(var ignored = replacement.io()){
 			assertThatThrownBy(() -> memory.free(replacement)).isInstanceOf(FreeWhileUsed.class);

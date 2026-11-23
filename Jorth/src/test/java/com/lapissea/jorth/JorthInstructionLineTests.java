@@ -13,6 +13,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.IntStream;
 
+import static com.lapissea.jorth.ClassDefinition.DebugEmitLevel.LIMITED;
 import static org.assertj.core.api.Assertions.assertThat;
 
 public class JorthInstructionLineTests{
@@ -33,7 +34,7 @@ public class JorthInstructionLineTests{
 	
 	@Test
 	public void numbersHighLevelInstructionsAndResetsPerMethod() throws Exception{
-		var cd = new ClassDefinition(null).name(ClassName.dotted("test.InstructionLines"));
+		var cd = new ClassDefinition(null).debugEmitLevel(LIMITED).name(ClassName.dotted("test.InstructionLines"));
 		cd.function("add").staticAcc().arg(int.class, "value").returns(int.class).body().get("value").add(5);
 		cd.function("empty").staticAcc().body();
 		var bytes = cd.getClassFile();
@@ -47,7 +48,7 @@ public class JorthInstructionLineTests{
 	
 	@Test
 	public void nestedAndLazyBlocksShareNumbering() throws Exception{
-		var cd   = new ClassDefinition(null).name(ClassName.dotted("test.NestedInstructionLines"));
+		var cd   = new ClassDefinition(null).debugEmitLevel(LIMITED).name(ClassName.dotted("test.NestedInstructionLines"));
 		var body = cd.function("run").staticAcc().body();
 		body.val(true).ifTrue(c -> c.val(1).pop()).elseRun(c -> c.val(2).pop());
 		body.scope(c -> c.val(3).pop());
@@ -64,6 +65,7 @@ public class JorthInstructionLineTests{
 	@Test
 	public void runtimeFailureReportsInstructionNumber() throws Exception{
 		var cls = TestUtils.generateAndLoadInstanceSimple("test.FailingInstructionLine", cd -> {
+			cd.debugEmitLevel(LIMITED);
 			cd.function("fail").staticAcc().returns(int.class).body()
 			  .nullVal(String.class).call("length");
 		});
