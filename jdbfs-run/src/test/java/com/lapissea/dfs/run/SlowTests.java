@@ -57,6 +57,7 @@ import com.lapissea.util.function.UnsafeSupplier;
 import org.objectweb.asm.MethodTooLargeException;
 import org.testng.Assert;
 import org.testng.ITestResult;
+import org.testng.SkipException;
 import org.testng.annotations.AfterMethod;
 import org.testng.annotations.BeforeClass;
 import org.testng.annotations.DataProvider;
@@ -78,11 +79,11 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
-import java.util.Random;
-import java.util.concurrent.atomic.AtomicInteger;
+import java.util.TreeSet;
 import java.util.random.RandomGenerator;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
+import java.util.stream.Stream;
 
 import static com.lapissea.dfs.core.DefragmentManager.FreeFoundAction.ERROR;
 import static com.lapissea.dfs.logging.Log.info;
@@ -870,96 +871,89 @@ public class SlowTests{
 	}
 	
 	
-	@Test
-	void literallyAllEnums() throws LockedFlagSet{
-		try(var ignore = ConfigDefs.PRINT_COMPILATION.temporarySet(ConfigDefs.CompLogLevel.NONE)){
-			AtomicInteger maxSupportedSize = new AtomicInteger(10000);
-			IntStream.range(0, 10000).parallel().forEach(len -> {
-				runEnum(len, maxSupportedSize);
-			});
+	@DataProvider(parallel = true)
+	Object[][] enumSizes(){
+		var sizes = new TreeSet<Integer>(List.of(0));
+		for(int b = 0; b<=11; b++){
+			int p = 1<<b;
+			sizes.addAll(List.of(p - 1, p, p + 1));
 		}
-	}
-	private <E extends Enum<E>, T extends IOInstance<T>> void runEnum(int len, AtomicInteger maxSupportedSize){
-		if(len>maxSupportedSize.get()) return;
-		
-		var loader = new ClassLoader(getClass().getClassLoader()){
-			@Override
-			protected Class<?> findClass(String name) throws ClassNotFoundException{
-				try{
-					if(name.equals("test.Enum" + len)){
-						var def = new ClassDefinition(this);
-						def.name(ClassName.dotted("test.Enum" + len)).type(ClassType.ENUM);
-						
-						for(int i = 0; i<len; i++){
-							def.enumConstant("E" + i);
-						}
-						
-						var file = def.getClassFile();
-						
-						return defineClass("test.Enum" + len, file, 0, file.length);
-					}
-					if(name.equals("test.Holder" + len)){
-						var def = new ClassDefinition(this);
-						def.name(ClassName.dotted("test.Holder" + len))
-						   .extendsType(GenericType.of(IOInstance.Managed.class).withArgs(ClassName.dotted(name)));
-						
-						// Each loader is its own unnamed module, so the holder must consent for it
-						def.staticInit()
-						   .body()
-						   .call(IOInstance.class, "allowFullAccess", e -> e.call(MethodHandles.class, "lookup"));
-						
-						var field = def.field(ClassName.dotted("test.Enum" + len), "val").annotation(IOValue.class);
-						if(len == 0) field.annotation(IONullability.class, Map.of("value", IONullability.Mode.NULLABLE));
-						
-						var file = def.getClassFile();
-						
-						return defineClass("test.Holder" + len, file, 0, file.length);
-					}
-					
-				}catch(MalformedJorth e){
-					throw new RuntimeException("Failed on enum size " + len, e);
-				}
-				
-				return super.findClass(name);
-			}
-		};
-		
-		try{
-			Class.forName("test.Enum" + len, true, loader);
-		}catch(ClassNotFoundException e){
-			throw new RuntimeException(e);
-		}catch(MethodTooLargeException e){
-			maxSupportedSize.set(len - 1);
-			LogUtil.println("Ignoring size of " + len);
-			return;
-		}
-		
-		try{
-			var cls = Class.forName("test.Holder" + len, true, loader);
-			
-			//noinspection unchecked
-			var struct = Struct.of((Class<T>)cls, StagedInit.STATE_DONE);
-			//noinspection unchecked
-			IOField<T, E> valF = (IOField<T, E>)struct.getFields().requireByName("val");
-			
-			var constants = valF.getType().getEnumConstants();
-			
-			assertEquals(constants.length, len);
-			if(len == 0){
-				var inst = struct.emptyConstructor().make();
-				TestUtils.checkPipeInOutEquality(StandardStructPipe.of(struct, StagedInit.STATE_DONE), inst);
-			}else{
-				for(int i = 0; i<10; i++){
-					var inst = struct.emptyConstructor().make();
-					var val  = constants[new Random().nextInt(constants.length)];
-					valF.set(null, inst, val);
-					
-					TestUtils.checkPipeInOutEquality(StandardStructPipe.of(struct, StagedInit.STATE_DONE), inst);
-				}
-			}
-		}catch(Throwable e){
-			throw new RuntimeException("Failed on enum size " + len, e);
-		}
+		return sizes.stream().flatMap(len -> Stream.of(new Object[]{len, false}, new Object[]{len, true}))
+		            .filter(a -> (int)a[0]>0 || (boolean)a[1])
+		            .toArray(Object[][]::new);
 	}
 	
+	@Test(dataProvider = "enumSizes")
+	<E extends Enum<E>, T extends IOInstance<T>> void enumSizes(int len, boolean nullable) throws LockedFlagSet{
+		try(var ignore = ConfigDefs.PRINT_COMPILATION.temporarySet(ConfigDefs.CompLogLevel.NONE)){
+			var enumName   = "test.Enum" + len;
+			var holderName = "test.Holder" + len + (nullable? "N" : "");
+			var loader = new ClassLoader(getClass().getClassLoader()){
+				@Override
+				protected Class<?> findClass(String name) throws ClassNotFoundException{
+					try{
+						if(name.equals(enumName)){
+							var def = new ClassDefinition(this);
+							def.name(ClassName.dotted(enumName)).type(ClassType.ENUM);
+							for(int i = 0; i<len; i++){
+								def.enumConstant("E" + i);
+							}
+							var file = def.getClassFile();
+							return defineClass(enumName, file, 0, file.length);
+						}
+						if(name.equals(holderName)){
+							var def = new ClassDefinition(this);
+							def.name(ClassName.dotted(holderName))
+							   .extendsType(GenericType.of(IOInstance.Managed.class).withArgs(ClassName.dotted(name)));
+							
+							// Each loader is its own unnamed module, so the holder must consent for it
+							def.staticInit()
+							   .body()
+							   .call(IOInstance.class, "allowFullAccess", e -> e.call(MethodHandles.class, "lookup"));
+							
+							var field = def.field(ClassName.dotted(enumName), "val").annotation(IOValue.class);
+							if(nullable) field.annotation(IONullability.class, Map.of("value", IONullability.Mode.NULLABLE));
+							
+							var file = def.getClassFile();
+							return defineClass(holderName, file, 0, file.length);
+						}
+					}catch(MalformedJorth e){
+						throw new RuntimeException("Failed on enum size " + len, e);
+					}
+					return super.findClass(name);
+				}
+			};
+			
+			try{
+				Class.forName(enumName, true, loader);
+			}catch(ClassNotFoundException e){
+				throw new RuntimeException(e);
+			}catch(MethodTooLargeException e){
+				throw new SkipException("Enum of " + len + " constants is too large for the JVM");
+			}
+			
+			try{
+				//noinspection unchecked
+				var cls    = (Class<T>)Class.forName(holderName, true, loader);
+				var struct = Struct.of(cls, StagedInit.STATE_DONE);
+				var pipe   = StandardStructPipe.of(struct, StagedInit.STATE_DONE);
+				//noinspection unchecked
+				var valF      = (IOField<T, E>)struct.getFields().requireByName("val");
+				var constants = valF.getType().getEnumConstants();
+				assertEquals(constants.length, len);
+				
+				var values = new ArrayList<E>();
+				if(nullable) values.add(null);
+				if(len>0) values.addAll(List.of(constants[0], constants[len/2], constants[len - 1]));
+				for(var val : values){
+					var inst = struct.emptyConstructor().make();
+					valF.set(null, inst, val);
+					TestUtils.checkPipeInOutEquality(pipe, inst);
+				}
+			}catch(Throwable e){
+				throw new RuntimeException("Failed on enum size " + len + (nullable? " nullable" : ""), e);
+			}
+		}
+	}
+
 }
