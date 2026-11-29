@@ -744,6 +744,7 @@ public final class ObjectGraph{
 						continue;
 					}
 					if(val instanceof IOInstance i) scanInline(parent, provider, i, path + "." + field.getName());
+					else scanElements(parent, provider, val, path + "." + field.getName());
 					continue;
 				}
 				
@@ -827,6 +828,7 @@ public final class ObjectGraph{
 						continue;
 					}
 					if(val instanceof IOInstance i) scanInline(bubble, provider, i, field.getName());
+					else scanElements(bubble, provider, val, field.getName());
 					continue;
 				}
 				
@@ -852,6 +854,32 @@ public final class ObjectGraph{
 			
 		}finally{ activeReferences.remove(key); }
 		
+	}
+	
+	@SuppressWarnings({"rawtypes", "unchecked"})
+	private void scanElements(Bubble parent, DataProvider provider, Object val, String name){
+		List<?> values = switch(val){
+			case Object[] arr -> Arrays.asList(arr);
+			case List<?> list -> list;
+			case null, default -> null;
+		};
+		if(values == null) return;
+		
+		for(int i = 0; i<values.size(); i++){
+			if(scannedNodes>=MAX_NODES){
+				truncated = true;
+				return;
+			}
+			
+			var element = values.get(i);
+			var path    = name + "[" + i + "]";
+			
+			if(element instanceof IOInstance.Unmanaged u){
+				scan(parent.child(undead, path), provider, u.getPointer().getValue(), 0, u);
+			}else if(element instanceof IOInstance inst){
+				scanInline(parent, provider, inst, path);
+			}
+		}
 	}
 	
 	@SuppressWarnings({"rawtypes", "unchecked"})

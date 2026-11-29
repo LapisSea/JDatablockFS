@@ -57,8 +57,15 @@ public final class FieldReader{
 		return name.replace(BUILDER_POSTFIX, "");
 	}
 	
-	public record Element(int index, Object value, DataPos.Sized pos, int bitOffset, int bitSize, ResSet<?> inner, DataPos.Sized header,
-	                      String headerValue){
+	public record Element(
+		int index, Object value,
+		DataPos.Sized pos, int bitOffset, int bitSize,
+		ResSet<?> inner, DataPos.Sized header,
+		String headerValue, FieldInspectRead.ReferenceInfo reference
+	){
+		public Element(int index, Object value, DataPos.Sized pos, int bitOffset, int bitSize, ResSet<?> inner, DataPos.Sized header, String headerValue){
+			this(index, value, pos, bitOffset, bitSize, inner, header, headerValue, null);
+		}
 		public Element(int index, Object value, DataPos.Sized pos, int bitOffset, int bitSize, ResSet<?> inner){
 			this(index, value, pos, bitOffset, bitSize, inner, null, null);
 		}

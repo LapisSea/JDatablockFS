@@ -6,14 +6,29 @@ import com.lapissea.dfs.io.instancepipe.StructPipe;
 import com.lapissea.dfs.type.IOInstance;
 
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
 
+@SuppressWarnings({"unchecked", "rawtypes"})
 public class SimpleReadInspectRead extends FieldInspectRead{
 	
 	@Override
 	public <T extends IOInstance<T>> FieldReader.Res<T, ?> read(ReadCtx<T> ctx) throws IOException{
 		var res = stdRes(ctx);
 		
-		if(res.value() == null || !(res.value() instanceof IOInstance<?> instVal)){
+		switch(res.value()){
+			case null -> { return res; }
+			case Object[] arr -> {
+				return withUnmanagedElements(ctx, res, Arrays.asList(arr));
+			}
+			case List<?> list -> {
+				return withUnmanagedElements(ctx, res, list);
+			}
+			default -> { }
+		}
+		
+		if(!(res.value() instanceof IOInstance<?> instVal)){
 			return res;
 		}
 		
@@ -34,5 +49,30 @@ public class SimpleReadInspectRead extends FieldInspectRead{
 		res = res.withInner(inner);
 		
 		return res;
+	}
+	
+	private static <T extends IOInstance<T>> FieldReader.Res<T, ?> withUnmanagedElements(ReadCtx<T> ctx, FieldReader.Res<T, ?> res, List<?> values){
+		if(values.stream().noneMatch(v -> v instanceof IOInstance.Unmanaged<?>)) return res;
+		
+		var elements = new ArrayList<FieldReader.Element>();
+		
+		for(int i = 0; i<values.size(); i++){
+			if(!(values.get(i) instanceof IOInstance.Unmanaged<?> u)){
+				continue;
+			}
+			var path = ctx.path + " -> " + ctx.field + "[" + i + "]";
+			var ref  = DataPos.from(u.getPointer());
+			
+			FieldReader.ResSet<?> value;
+			try{
+				value = FieldReader.readUnmanaged(ctx.dataProvider, (StructPipe)u.getPipe(), u.getPointer(), u.getTypeDef(), path);
+			}catch(IOException|RuntimeException e){
+				value = failedReference(ctx, ref, e);
+			}
+			
+			var info = new ReferenceInfo(res.pos(), ref, u.getClass(), value);
+			elements.add(new FieldReader.Element(i, u, res.pos().withoutSize().withSize(0), 0, 0, null, null, null, info));
+		}
+		return res.withElements(elements);
 	}
 }

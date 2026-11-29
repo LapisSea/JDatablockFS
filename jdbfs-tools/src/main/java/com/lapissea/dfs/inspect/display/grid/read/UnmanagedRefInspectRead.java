@@ -55,7 +55,7 @@ public class UnmanagedRefInspectRead extends FieldInspectRead{
 			res = FieldReader.res(ctx.field, value, pos);
 			
 			var pipe = (StructPipe)refField.getReferencedPipe(ctx.inst);
-			var type = IOType.of(refField.getAccessor().getGenericType(ctx.genericContext));
+			var type = value instanceof IOInstance.Unmanaged<?> u? u.getTypeDef() : IOType.of(refField.getAccessor().getGenericType(ctx.genericContext));
 			
 			refVal = FieldReader.readUnmanaged(ctx.dataProvider, pipe, ref.asPtr(), type, ctx.path + " -> " + ctx.field);
 		}catch(IOException|RuntimeException e){

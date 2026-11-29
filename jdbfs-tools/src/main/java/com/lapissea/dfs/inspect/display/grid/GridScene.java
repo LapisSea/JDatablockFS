@@ -610,6 +610,11 @@ public class GridScene{
 			String value  = elemVal instanceof IOInstance<?> inst? FieldReader.structName(inst) : TextUtil.toString(elemVal);
 			var    detail = elemVal instanceof IOInstance<?>? new RangeMessageSpace.Detail(() -> name + ": " + FieldReader.displayString(elemVal)) : null;
 			
+			if(element.reference() != null){
+				annotateElementReference(element.reference(), name, color);
+				continue;
+			}
+			
 			if(element.pos().size() == 0){
 				messages.add(name + ": " + value, element.pos().withoutSize().toAbsoluteRanges(dataProvider, 1).iterator().next(), RangeMessageSpace.HoverEffect.NONE, color);
 				continue;
@@ -634,6 +639,15 @@ public class GridScene{
 				}
 			}
 		}
+	}
+	
+	private void annotateElementReference(FieldInspectRead.ReferenceInfo reference, String name, Col color) throws IOException{
+		var failed = !reference.value().failures().isEmpty();
+		recordPointer(reference, failed? Col.RED : color.a(0.5F), name);
+		if(failed) for(var failure : reference.value().failures()){
+			showFailure("Reference " + name, reference.origin(), failure.error());
+		}
+		annotateReadRes(reference.value(), reference.type().getName().hashCode());
 	}
 	
 	private void annotateElementHeader(FieldReader.Element element, String name, Col color) throws IOException{
