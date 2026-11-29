@@ -61,8 +61,9 @@ public final class ObjectGraph{
 	
 	private record ReferenceKey(long address, Class<?> type){ }
 	
-	private static final int MAX_NODES = 10000;
-	private static final int MAX_DEPTH = 128;
+	private static final int MAX_NODES  = 10000;
+	private static final int MAX_DEPTH  = 128;
+	private static final int MAX_RADIUS = 40;
 	
 	public void setFrameData(SessionSetView.FrameData frame){
 		pendingFrame = frame;
@@ -377,6 +378,10 @@ public final class ObjectGraph{
 		public String name()          { return refName; }
 		public String value()         { return val == null? "null" : val; }
 		
+		public float radius(float zoom){
+			return (float)Math.min(80, (10 + Math.sqrt(1 + size) + Math.sqrt(value().length())/3)*age*zoom)/2;
+		}
+		
 		public Bubble(Bubble parent, String refName, double x, double y){
 			this.parent = parent;
 			this.color = new Color(Color.HSBtoRGB(Rand.f(), Rand.f(0.2F) + 0.8F, 0.8F));
@@ -616,6 +621,7 @@ public final class ObjectGraph{
 		var nearDist = 200*midDistFac*zoom;
 		var margin   = 300*midDistFac*zoom;
 		var maxDst   = nearDist + margin;
+		var radius   = bubble.radius(zoom);
 		
 		Consumer<Bubble> c = ref -> {
 			if(ref == bubble) return;
@@ -623,7 +629,8 @@ public final class ObjectGraph{
 			var distX = bubble.x - ref.x;
 			var distY = bubble.y - ref.y;
 			
-			if(distX>maxDst && distY>maxDst) return;
+			var radTotal = radius + ref.radius(zoom);
+			if(distX>maxDst + radTotal && distY>maxDst + radTotal) return;
 			
 			var distSq = distX*distX + distY*distY;
 			if(distSq<0.0001){
@@ -633,16 +640,17 @@ public final class ObjectGraph{
 			var ageFac = Math.pow(Math.min(bubble.age, ref.age), 2);
 			
 			var dist = Math.sqrt(distSq);
+			var gap  = Math.max(1, dist - radTotal);
 			
-			if(dist<maxDst){
-				var fac      = lerpPow(dist, maxDst, nearDist, 2);
+			if(gap<maxDst){
+				var fac      = lerpPow(gap, maxDst, nearDist, 2);
 				var strength = 50*zoom;
-				var xOff     = -(distX*strength*fac)/distSq;
-				var yOff     = -(distY*strength*fac)/distSq;
+				var xOff     = -(distX/dist)*strength*fac/gap;
+				var yOff     = -(distY/dist)*strength*fac/gap;
 				push(bubble, ref, xOff*ageFac, yOff*ageFac);
 			}
 		};
-		fromRadius(spatialMap, posIndexSize, bubble.x, bubble.y, maxDst).forEach(c);
+		fromRadius(spatialMap, posIndexSize, bubble.x, bubble.y, maxDst + radius + MAX_RADIUS).forEach(c);
 	}
 	
 	private Stream<Bubble> fromRadius(Map<PosIndex, List<Bubble>> spatialMap, float posIndexSize, double xOrigin, double yOrigin, double rad){
@@ -672,7 +680,7 @@ public final class ObjectGraph{
 			var distX = bubble.x - ref.x;
 			var distY = bubble.y - ref.y;
 			
-			var target = 200*midDistFac*zoom;
+			var target = 200*midDistFac*zoom + bubble.radius(zoom) + ref.radius(zoom);
 			var margin = 100*midDistFac*zoom;
 			
 			var dstSq = distX*distX + distY*distY;

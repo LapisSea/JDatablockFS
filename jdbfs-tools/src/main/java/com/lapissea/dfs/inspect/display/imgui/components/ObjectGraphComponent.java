@@ -154,7 +154,7 @@ public final class ObjectGraphComponent implements UIComponent{
 		float x      = ox + (float)node.x(), y = oy + (float)node.y();
 		float alpha  = retiring? Math.max(0, node.age()) : 1;
 		int   color  = color(node.color(), alpha);
-		float radius = (float)Math.min(80, (10 + Math.sqrt(1 + node.size()) + Math.sqrt(node.value().length())/3)*node.age()*graph.zoom())/2;
+		float radius = node.radius(graph.zoom());
 		
 		for(var child : node.children()){
 			if(!child.placed()) continue;
@@ -251,7 +251,7 @@ public final class ObjectGraphComponent implements UIComponent{
 	
 	private ObjectGraph.Bubble hoveredNode(ObjectGraph.Bubble node, ObjectGraph.View view, ObjectGraph.Bubble nearest){
 		double distance = Math.hypot(node.x() - view.mouseX(), node.y() - view.mouseY());
-		float  radius   = (float)Math.min(80, (10 + Math.sqrt(1 + node.size()) + Math.sqrt(node.value().length())/3)*node.age()*graph.zoom())/2;
+		float  radius   = node.radius(graph.zoom());
 		
 		if(distance<Math.max(20, radius) && (nearest == null || distance<Math.hypot(nearest.x() - view.mouseX(), nearest.y() - view.mouseY()))){
 			nearest = node;
