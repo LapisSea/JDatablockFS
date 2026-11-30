@@ -2,16 +2,23 @@ package com.lapissea.dfs.inspect.display.imgui.components;
 
 import com.lapissea.dfs.inspect.SessionSetView;
 import com.lapissea.dfs.inspect.display.DeviceGC;
+import com.lapissea.dfs.inspect.display.DisplaySettings;
 import com.lapissea.dfs.inspect.display.TextureRegistry;
 import com.lapissea.dfs.inspect.display.graph.ObjectGraph;
 import com.lapissea.dfs.inspect.display.imgui.Panels;
 import com.lapissea.dfs.inspect.display.imgui.UIComponent;
 import imgui.ImDrawList;
 import imgui.ImGui;
+import imgui.ImGuiListClipper;
+import imgui.callback.ImListClipperCallback;
 import imgui.flag.ImGuiButtonFlags;
+import imgui.flag.ImGuiChildFlags;
+import imgui.flag.ImGuiCond;
 import imgui.flag.ImGuiKey;
 import imgui.flag.ImGuiMouseButton;
+import imgui.flag.ImGuiWindowFlags;
 import imgui.type.ImBoolean;
+import imgui.type.ImInt;
 
 import java.awt.Color;
 import java.util.HashSet;
@@ -22,7 +29,12 @@ public final class ObjectGraphComponent implements UIComponent{
 	private final ImBoolean                open;
 	private       SessionSetView.FrameData displayedFrame;
 	
-	private final ObjectGraph graph = new ObjectGraph();
+	private final ObjectGraph graph      = new ObjectGraph();
+	private final ImInt       groupLimit = new ImInt(ObjectGraph.DEFAULT_GROUP_LIMIT);
+	private final ImInt       limitEdit  = new ImInt(ObjectGraph.DEFAULT_GROUP_LIMIT);
+	
+	private static final String             SUMMARY_POPUP = "##graphSummary";
+	private              ObjectGraph.Bubble listed;
 	
 	public ObjectGraphComponent(ImBoolean open){ this.open = open; }
 	
@@ -32,6 +44,16 @@ public final class ObjectGraphComponent implements UIComponent{
 	public ObjectGraph graph(){
 		return graph;
 	}
+	
+	public void bindSettings(DisplaySettings settings){
+		settings.bind("objectGraph.groupLimit", groupLimit);
+		
+		groupLimit.set(Math.max(0, groupLimit.get()));
+		limitEdit.set(groupLimit.get());
+		
+		graph.setGroupLimit(groupLimit.get());
+	}
+	
 	public void setFrameData(SessionSetView.FrameData frame){
 		graph.setFrameData(frame);
 	}
@@ -66,6 +88,22 @@ public final class ObjectGraphComponent implements UIComponent{
 			ImGui.sameLine();
 			
 			if(ImGui.checkbox("Frozen", graph.frozen())) graph.setFrozen(!graph.frozen());
+			ImGui.sameLine();
+			
+			ImGui.setNextItemWidth(ImGui.getFontSize()*4);
+			
+			ImGui.inputInt("Max children", limitEdit, 0, 0);
+			if(ImGui.isItemDeactivatedAfterEdit()){
+				groupLimit.set(Math.max(0, limitEdit.get()));
+				limitEdit.set(groupLimit.get());
+				graph.setGroupLimit(groupLimit.get());
+			}else if(!ImGui.isItemActive()){
+				limitEdit.set(groupLimit.get());
+			}
+			
+			if(ImGui.isItemHovered()){
+				ImGui.setTooltip("Children shown per node, 0 = no summarization");
+			}
 			ImGui.sameLine();
 			
 			ImGui.text("Middle drag: move nodes | Hold right: spread nearby nodes | F: freeze layout");
@@ -146,7 +184,38 @@ public final class ObjectGraphComponent implements UIComponent{
 			}finally{
 				draw.popClipRect();
 			}
-			if(node != null) showTooltip(node);
+			if(node != null){
+				if(node.summary() != null && ImGui.isMouseClicked(ImGuiMouseButton.Left)){
+					listed = node;
+					ImGui.openPopup(SUMMARY_POPUP);
+				}else showTooltip(node);
+			}
+			renderSummaryPopup();
+		}
+	}
+	
+	private void renderSummaryPopup(){
+		ImGui.setNextWindowSize(560, 420, ImGuiCond.Appearing);
+		if(!ImGui.beginPopup(SUMMARY_POPUP)) return;
+		try{
+			var summary = listed == null? null : listed.summary();
+			if(summary == null){
+				ImGui.closeCurrentPopup();
+				return;
+			}
+			ImGui.text(listed.label() + ": " + summary.size() + " elements, " + listed.size() + " bytes");
+			ImGui.separator();
+			if(ImGui.beginChild("##summaryElements", 0, 0, ImGuiChildFlags.Borders, ImGuiWindowFlags.HorizontalScrollbar)){
+				ImGuiListClipper.forEach(summary.size(), new ImListClipperCallback(){
+					@Override
+					public void accept(int i){
+						ImGui.textUnformatted((i + 1) + ". " + summary.element().apply(i));
+					}
+				});
+			}
+			ImGui.endChild();
+		}finally{
+			ImGui.endPopup();
 		}
 	}
 	
@@ -165,7 +234,14 @@ public final class ObjectGraphComponent implements UIComponent{
 			float lineWidth = Math.clamp(node.age()*graph.zoom(), 1, 6);
 			
 			if(highlightedPath.contains(child)) lineWidth *= 2;
-			draw.addLine(x, y, cx, cy, color, lineWidth);
+			
+			if(child.count()>1 && distance>1){
+				float off = lineWidth*1.5F, px = -dy/distance*off, py = dx/distance*off;
+				draw.addLine(x + px, y + py, cx + px, cy + py, color, lineWidth);
+				draw.addLine(x - px, y - py, cx - px, cy - py, color, lineWidth);
+			}else{
+				draw.addLine(x, y, cx, cy, color, lineWidth);
+			}
 			
 			if(distance>1){
 				float arrow = Math.min(distance/2.5F, Math.max(4, 20*graph.zoom())), ux = dx/distance, uy = dy/distance;
@@ -191,7 +267,7 @@ public final class ObjectGraphComponent implements UIComponent{
 		if(!retiring){
 			double distance = Math.hypot(node.x() - view.mouseX(), node.y() - view.mouseY());
 			if(node == graph.root() || distance<150*graph.zoom()){
-				draw.addText(x + radius + 4, y, color, node.name());
+				draw.addText(x + radius + 4, y, color, node.label());
 			}
 		}
 	}
@@ -201,9 +277,13 @@ public final class ObjectGraphComponent implements UIComponent{
 		try{
 			ImGui.pushTextWrapPos(ImGui.getCursorPosX() + 400);
 			try{
-				ImGui.textWrapped(node.name() + " @" + node.address() + " (" + node.size() + " bytes)");
+				ImGui.textWrapped(node.label() + " @" + node.address() + " (" + node.size() + " bytes)");
 				ImGui.separator();
 				ImGui.textWrapped(node.value());
+				if(node.summary() != null){
+					ImGui.separator();
+					ImGui.textDisabled("Click to list all " + node.summary().size());
+				}
 			}finally{
 				ImGui.popTextWrapPos();
 			}

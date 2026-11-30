@@ -7,10 +7,12 @@ import com.lapissea.dfs.io.instancepipe.StandardStructPipe;
 import com.lapissea.dfs.objects.ChunkPointer;
 import com.lapissea.dfs.type.IOInstance;
 import com.lapissea.dfs.type.Struct;
+import com.lapissea.dfs.type.VarPool;
 import com.lapissea.dfs.type.WordSpace;
 import com.lapissea.dfs.type.field.IOField;
 import com.lapissea.dfs.type.field.StoragePool;
 import com.lapissea.dfs.type.field.fields.RefField;
+import com.lapissea.dfs.utils.RawRandom;
 import com.lapissea.iterableplus.Iters;
 import com.lapissea.util.Rand;
 import com.lapissea.util.TextUtil;
@@ -20,6 +22,8 @@ import java.awt.Color;
 import java.io.IOException;
 import java.util.*;
 import java.util.function.Consumer;
+import java.util.function.IntFunction;
+import java.util.regex.Pattern;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
@@ -54,6 +58,7 @@ public final class ObjectGraph{
 	private final Set<ReferenceKey>  activeReferences = new HashSet<>();
 	private final Set<IOInstance<?>> activeInline     = Collections.newSetFromMap(new IdentityHashMap<>());
 	private       int                scannedNodes;
+	private       int                groupedWork;
 	private       boolean            truncated;
 	private       int                jumpSteps;
 	
@@ -61,9 +66,25 @@ public final class ObjectGraph{
 	
 	private record ReferenceKey(long address, Class<?> type){ }
 	
-	private static final int MAX_NODES  = 10000;
-	private static final int MAX_DEPTH  = 128;
-	private static final int MAX_RADIUS = 40;
+	private static final int MAX_NODES           = 10000;
+	private static final int MAX_DEPTH           = 128;
+	private static final int MAX_RADIUS          = 40;
+	private static final int MAX_GROUPED_WORK    = 200_000;
+	public static final  int DEFAULT_GROUP_LIMIT = 32;
+	
+	private int groupLimit = DEFAULT_GROUP_LIMIT;
+	
+	public int groupLimit(){ return groupLimit; }
+	public void setGroupLimit(int limit){
+		limit = Math.max(0, limit);
+		if(limit == groupLimit) return;
+		groupLimit = limit;
+		processedFrame = null;
+	}
+	
+	private boolean shouldGroup(int count){
+		return groupLimit>0 && count>groupLimit;
+	}
 	
 	public void setFrameData(SessionSetView.FrameData frame){
 		pendingFrame = frame;
@@ -306,6 +327,7 @@ public final class ObjectGraph{
 		error = null;
 		truncated = false;
 		scannedNodes = 0;
+		groupedWork = 0;
 		
 		activeReferences.clear();
 		activeInline.clear();
@@ -339,6 +361,8 @@ public final class ObjectGraph{
 		}
 	}
 	
+	public record Summary(int size, IntFunction<String> element){ }
+	
 	public static final class Bubble{
 		
 		private final List<Bubble> children = new ArrayList<>();
@@ -363,7 +387,10 @@ public final class ObjectGraph{
 		private double xNew;
 		private double yNew;
 		
-		private String val;
+		private String  val;
+		private int     count = 1;
+		private String  label;
+		private Summary summary;
 		
 		public List<Bubble> children(){ return children; }
 		public Bubble parent()        { return parent; }
@@ -377,6 +404,9 @@ public final class ObjectGraph{
 		public Color color()          { return color; }
 		public String name()          { return refName; }
 		public String value()         { return val == null? "null" : val; }
+		public int count()            { return count; }
+		public String label()         { return label != null? label : refName; }
+		public Summary summary()      { return summary; }
 		
 		public float radius(float zoom){
 			return (float)Math.min(80, (10 + Math.sqrt(1 + size) + Math.sqrt(value().length())/3)*age*zoom)/2;
@@ -391,12 +421,41 @@ public final class ObjectGraph{
 		}
 		
 		public void setVal(long pos, DataProvider provider, Object val){
+			single();
 			if(val instanceof IOInstance<?> i) setVal(pos, provider, i);
 			else{
 				this.val = TextUtil.toString(val);
 				pos(pos);
 				size = 16;
 			}
+		}
+		
+		public void setSummary(long pos, String label, String val, long size, int count, Summary summary){
+			this.val = val;
+			this.pos = pos;
+			var r = new RawRandom(refName.hashCode()*31L + (parent == null? 0 : parent.pos));
+			this.color = new Color(Color.HSBtoRGB(r.nextFloat(), (r.nextFloat()*0.2F) + 0.8F, 0.8F));
+			this.size = size;
+			this.count = count;
+			this.label = label;
+			this.summary = summary;
+		}
+		
+		void copyOf(Bubble other){
+			val = other.val;
+			pos = other.pos;
+			color = other.color;
+			size = other.size;
+			offset = other.offset;
+			count = other.count;
+			summary = other.summary;
+			label = other.label().equals(refName)? null : other.label();
+		}
+		
+		private void single(){
+			count = 1;
+			label = null;
+			summary = null;
 		}
 		
 		private void pos(long pos){
@@ -408,6 +467,7 @@ public final class ObjectGraph{
 		@SuppressWarnings({"rawtypes", "unchecked"})
 		public void setVal(long pos, DataProvider provider, IOInstance<?> val){
 			this.val = val == null? "null" : val.toShortString();
+			single();
 			pos(pos);
 			try{
 				if(val instanceof IOInstance.Unmanaged u){
@@ -811,57 +871,174 @@ public final class ObjectGraph{
 					truncated = true;
 					break;
 				}
-				IOField<T, Object> field = iter.next();
+				scanField(bubble, provider, inst, pool, iter.next());
+			}
+			
+			if(inst instanceof IOInstance.Unmanaged.DynamicFields<?> dynamic){
+				var elements = Iters.from((Iterable<IOField<T, Object>>)(Object)dynamic.listDynamicUnmanagedFields()).toList();
 				
-				if(!(field instanceof RefField<T, Object> refField)){
-					if(field.getType() == ChunkPointer.class){
-						var    val   = field.get(pool, inst);
-						Bubble child = bubble.child(undead, field.getName());
-						scannedNodes++;
-						child.setVal(val == null? 0 : ((ChunkPointer)val).getValue(), provider, val);
-						continue;
+				if(!shouldGroup(elements.size())){
+					for(var field : elements){
+						if(scannedNodes>=MAX_NODES){
+							truncated = true;
+							break;
+						}
+						scanField(bubble, provider, inst, pool, field);
 					}
-					
-					if(field.typeFlag(IOField.PRIMITIVE_OR_ENUM_FLAG)){
-						continue;
-					}
-					if(field.typeFlag(IOField.HAS_NO_POINTERS_FLAG)){
-						continue;
-					}
-					var val = field.get(pool, inst);
-					if(field.typeFlag(IOField.DYNAMIC_FLAG) && val instanceof IOInstance.Unmanaged unmanaged){
-						var    ref   = unmanaged.getPointer().getValue();
-						Bubble child = bubble.child(undead, field.getName());
-						scan(child, provider, ref, 0, unmanaged);
-						continue;
-					}
-					if(val instanceof IOInstance i) scanInline(bubble, provider, i, field.getName());
-					else scanElements(bubble, provider, val, field.getName());
-					continue;
-				}
-				
-				var val = refField.get(pool, inst);
-				if(val != null){
-					long ref, refOffset;
-					try{
-						var reference = refField.getReference(inst);
-						ref = reference.getPtr().getValue();
-						refOffset = reference.getOffset();
-					}catch(IOException ex){
-						throw new RuntimeException(ex);
-					}
-					Bubble child = bubble.child(undead, refField.getName());
-					if(val instanceof IOInstance i) scan(child, provider, ref, refOffset, i);
-					else{
-						scannedNodes++;
-						child.setVal(ref, provider, val);
-						child.offset = refOffset;
-					}
+				}else{
+					scanGrouped(bubble, provider, inst, pool, elements);
 				}
 			}
 			
 		}finally{ activeReferences.remove(key); }
 		
+	}
+	
+	@SuppressWarnings({"rawtypes", "unchecked"})
+	private <T extends IOInstance<T>> void scanField(Bubble bubble, DataProvider provider, T inst, VarPool<T> pool, IOField<T, Object> field){
+		if(!(field instanceof RefField<T, Object> refField)){
+			
+			if(field.getType() == ChunkPointer.class){
+				var    val   = field.get(pool, inst);
+				Bubble child = bubble.child(undead, field.getName());
+				scannedNodes++;
+				child.setVal(val == null? 0 : ((ChunkPointer)val).getValue(), provider, val);
+				return;
+			}
+			
+			if(field.typeFlag(IOField.PRIMITIVE_OR_ENUM_FLAG)){
+				return;
+			}
+			
+			if(field.typeFlag(IOField.HAS_NO_POINTERS_FLAG)){
+				return;
+			}
+			
+			var val = field.get(pool, inst);
+			if(field.typeFlag(IOField.DYNAMIC_FLAG) && val instanceof IOInstance.Unmanaged unmanaged){
+				var    ref   = unmanaged.getPointer().getValue();
+				Bubble child = bubble.child(undead, field.getName());
+				scan(child, provider, ref, 0, unmanaged);
+				return;
+			}
+			
+			if(val instanceof IOInstance i) scanInline(bubble, provider, i, field.getName());
+			else scanElements(bubble, provider, val, field.getName());
+			
+			return;
+		}
+		
+		var val = refField.get(pool, inst);
+		if(val != null){
+			long ref, refOffset;
+			try{
+				var reference = refField.getReference(inst);
+				ref = reference.getPtr().getValue();
+				refOffset = reference.getOffset();
+			}catch(IOException ex){
+				throw new RuntimeException(ex);
+			}
+			
+			Bubble child = bubble.child(undead, refField.getName());
+			if(val instanceof IOInstance i){
+				scan(child, provider, ref, refOffset, i);
+			}else{
+				scannedNodes++;
+				child.setVal(ref, provider, val);
+				child.offset = refOffset;
+			}
+		}
+	}
+	
+	private <T extends IOInstance<T>> void scanGrouped(Bubble bubble, DataProvider provider, T inst, VarPool<T> pool, List<IOField<T, Object>> elements){
+		int n      = elements.size();
+		int groups = groupLimit;
+		for(int g = 0; g<groups; g++){
+			int from = (int)((long)n*g/groups), to = (int)((long)n*(g + 1)/groups);
+			
+			var scratch = new Bubble(null, "", bubble.x, bubble.y);
+			int shown   = scannedNodes;
+			scannedNodes = 0;
+			try{
+				for(int i = from; i<to; i++){
+					if(scannedNodes>=MAX_NODES || groupedWork + scannedNodes>=MAX_GROUPED_WORK){
+						truncated = true;
+						break;
+					}
+					scanField(scratch, provider, inst, pool, elements.get(i));
+				}
+			}finally{
+				groupedWork += scannedNodes;
+				scannedNodes = shown;
+			}
+			
+			if(scratch.children.isEmpty()){
+				continue;
+			}
+			
+			var group = bubble.child(undead, "group[" + g + "]");
+			
+			merge(group, scratch.children);
+			
+			scannedNodes += group.deepChildCount() + 1;
+			if(scannedNodes>=MAX_NODES){
+				truncated = true;
+				return;
+			}
+		}
+	}
+	
+	private static final Pattern INDEX = Pattern.compile("\\[\\d+]");
+	
+	private void mergeChildren(Bubble target, Iterable<Bubble> nodes){
+		var byName = new LinkedHashMap<String, List<Bubble>>();
+		for(var node : nodes){
+			byName.computeIfAbsent(INDEX.matcher(node.refName).replaceAll("[*]"), k -> new ArrayList<>()).add(node);
+		}
+		
+		for(var e : byName.entrySet()){
+			List<Bubble> list = e.getValue();
+			String       name = list.size() == 1? list.getFirst().refName : e.getKey();
+			merge(target.child(undead, name), list);
+		}
+	}
+	
+	private void merge(Bubble target, List<Bubble> members){
+		if(members.size() == 1){
+			var only = members.getFirst();
+			target.copyOf(only);
+			for(var child : only.children){
+				merge(target.child(undead, child.refName), List.of(child));
+			}
+			return;
+		}
+		
+		var  first = members.getFirst();
+		long size  = 0;
+		var  items = new ArrayList<String>(members.size());
+		
+		for(var m : members){
+			size += m.size;
+			items.add(m.label() + ": " + m.value() + " (" + m.size + " bytes)");
+		}
+		
+		var text = first.value() + "\nAnd " + (members.size() - 1) + " more elements...";
+		target.setSummary(first.pos, rangeLabel(first.label(), members.getLast().label()), text, size, members.size(), new Summary(items.size(), items::get));
+		
+		mergeChildren(target, Iters.from(members).flatMap(e -> e.children));
+	}
+	
+	private static final Pattern ONE_INDEX = Pattern.compile("^(.*)\\[(\\d+)](.*)$");
+	
+	/// Element[1] + Element[4] -> Element[1..4]
+	private static String rangeLabel(String first, String last){
+		if(first.equals(last)) return first;
+		var a = ONE_INDEX.matcher(first);
+		var b = ONE_INDEX.matcher(last);
+		if(a.matches() && b.matches() && a.group(1).equals(b.group(1)) && a.group(3).equals(b.group(3))){
+			return a.group(1) + "[" + a.group(2) + ".." + b.group(2) + "]" + a.group(3);
+		}
+		return first + " .. " + last;
 	}
 	
 	@SuppressWarnings({"rawtypes", "unchecked"})
@@ -893,8 +1070,11 @@ public final class ObjectGraph{
 	@SuppressWarnings({"rawtypes", "unchecked"})
 	private <T extends IOInstance<T>> Iterator<IOField<T, Object>> makeFieldIterator(T instance, Struct<T> str){
 		var fields = str.getFields();
-		if(instance instanceof IOInstance.Unmanaged unmanaged){
+		if(instance instanceof IOInstance.Unmanaged unmanaged && !(instance instanceof IOInstance.Unmanaged.DynamicFields<?>)){
 			return Iters.concat(fields, unmanaged.listUnmanagedFields()).iterator();
+		}
+		if(instance instanceof IOInstance.Unmanaged<?> unmanaged){
+			return (Iterator<IOField<T, Object>>)(Object)Iters.concat(fields, ((Struct.Unmanaged)unmanaged.getThisStruct()).getUnmanagedStaticFields()).iterator();
 		}else{
 			return (Iterator<IOField<T, Object>>)(Object)fields.iterator();
 		}
