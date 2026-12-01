@@ -170,7 +170,7 @@ public final class ObjectGraphComponent implements UIComponent{
 					origin.x + 8,
 					origin.y + 8,
 					ImGui.getColorU32(0.7F, 0.7F, 0.7F, 1),
-					graph.nodeCount() + " nodes | movement: " + String.format("%.4f", graph.movement())
+					graph.nodeCount() + " nodes | movement: " + String.format("%.4f", graph.movement()) + " | zoom: " + String.format("%.4f", graph.zoom())
 				);
 				
 				if(graph.frozen()){

@@ -213,6 +213,8 @@ public final class ObjectGraph{
 		for(var retiring : undead){
 			bubbleDeep(retiring, scale);
 		}
+		
+		zoom = Math.max(0.01F, zoom*(float)Math.min(sx, sy));
 	}
 	
 	public void advance(boolean visible, View view, float deltaTime){
@@ -293,7 +295,7 @@ public final class ObjectGraph{
 			relax();
 		}
 		
-		double threshold = 0.01/zoom;
+		double threshold = 0.005/zoom;
 		if(dragged == null && !view.rightDown && undead.isEmpty() && lastMaxDist<threshold*10){
 			while((lastMaxDist>threshold || !animationsComplete()) && System.nanoTime() - start<RELAXATION_BUDGET_NS){
 				relax();
@@ -390,6 +392,7 @@ public final class ObjectGraph{
 		double y;
 		private double xNew;
 		private double yNew;
+		private double step = 1, lastDx, lastDy;
 		
 		private String  val;
 		private int     count = 1;
@@ -621,6 +624,8 @@ public final class ObjectGraph{
 		}
 		
 		
+		if(!undead) flatBubbles.forEach(ObjectGraph::damp);
+		
 		if(!undead) flatBubbles.forEach(this::snapToView);
 		
 		if(!undead) pinDragged();
@@ -637,6 +642,22 @@ public final class ObjectGraph{
 		
 		flatBubbles.clear();
 		return maxDistEstimate;
+	}
+	
+	private static void damp(Bubble b){
+		double dx = b.xNew - b.x, dy = b.yNew - b.y;
+		
+		if(dx*b.lastDx + dy*b.lastDy<0){
+			b.step = Math.max(0.05, b.step*0.5);
+		}else{
+			b.step = Math.min(1, b.step*1.2);
+		}
+		
+		b.xNew = b.x + dx*b.step;
+		b.yNew = b.y + dy*b.step;
+		
+		b.lastDx = dx;
+		b.lastDy = dy;
 	}
 	
 	private int fillSpatialMap(List<Bubble> flatBubbles, Map<PosIndex, List<Bubble>> spatialMap){
@@ -722,7 +743,7 @@ public final class ObjectGraph{
 				push(bubble, ref, xOff*ageFac, yOff*ageFac);
 			}
 		};
-		forNearest(spatialMap, posIndexSize, bubble.x, bubble.y, maxDst + radius + MAX_RADIUS, System.identityHashCode(bubble) + (int)relaxationSteps, c);
+		forNearest(spatialMap, posIndexSize, bubble.x, bubble.y, maxDst + radius + MAX_RADIUS, System.identityHashCode(bubble), c);
 	}
 	
 	private static final int NEAREST_NEIGHBORS = 256;
@@ -796,9 +817,15 @@ public final class ObjectGraph{
 		}
 	}
 	
+	private static double mass(Bubble b){ return 1 + b.children.size(); }
+	
 	private static void push(Bubble a, Bubble b, double xOff, double yOff){
-		a.moveSafe(-xOff, -yOff);
-		b.moveSafe(xOff, yOff);
+		double ma    = mass(a), mb = mass(b);
+		double total = ma + mb;
+		double fa    = 2*mb/total, fb = 2*ma/total;
+		
+		a.moveSafe(-xOff*fa, -yOff*fa);
+		b.moveSafe(xOff*fb, yOff*fb);
 	}
 	
 	@SuppressWarnings({"rawtypes", "unchecked"})
