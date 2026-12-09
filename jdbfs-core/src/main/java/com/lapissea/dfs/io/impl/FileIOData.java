@@ -165,9 +165,6 @@ public abstract class FileIOData extends ClosableIOData{
 		}
 	}
 	
-	/**
-	 * A failed physical commit retains its WAL: close must not discard recovery information.
-	 */
 	protected final void closeJournal() throws IOException{
 		if(journal == null){
 			return;

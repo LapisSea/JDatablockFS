@@ -453,6 +453,7 @@ public abstract class CursorIOData implements IOInterface{
 	}
 	
 	protected void markClosed(){ closed = true; }
+	public boolean isClosed()  { return closed; }
 	
 	private void logWriteEvent(long single){
 		logWriteEvent(LongStream.of(single));

@@ -182,6 +182,9 @@ public final class FileMemoryMappedData extends FileIOData{
 	@Override
 	public void close() throws IOException{
 		try(var ignored = closeAccess()){
+			if(isClosed()){
+				return;
+			}
 			try{
 				closeJournal();
 			}finally{
