@@ -4,10 +4,11 @@ import com.lapissea.dfs.inspect.SessionSetView;
 import com.lapissea.dfs.inspect.display.DeviceGC;
 import com.lapissea.dfs.inspect.display.DisplaySettings;
 import com.lapissea.dfs.inspect.display.TextureRegistry;
+import com.lapissea.dfs.inspect.display.VulkanCodeException;
+import com.lapissea.dfs.inspect.display.vk.VulkanCore;
 import com.lapissea.dfs.inspect.display.graph.ObjectGraph;
 import com.lapissea.dfs.inspect.display.imgui.Panels;
 import com.lapissea.dfs.inspect.display.imgui.UIComponent;
-import imgui.ImDrawList;
 import imgui.ImGui;
 import imgui.ImGuiListClipper;
 import imgui.callback.ImListClipperCallback;
@@ -20,7 +21,6 @@ import imgui.flag.ImGuiWindowFlags;
 import imgui.type.ImBoolean;
 import imgui.type.ImInt;
 
-import java.awt.Color;
 import java.util.HashSet;
 import java.util.Set;
 
@@ -36,7 +36,21 @@ public final class ObjectGraphComponent implements UIComponent{
 	private static final String             SUMMARY_POPUP = "##graphSummary";
 	private              ObjectGraph.Bubble listed;
 	
-	public ObjectGraphComponent(ImBoolean open){ this.open = open; }
+	/// Draws the graph, null when there is no Vulkan to draw with
+	private final GraphCanvas canvas;
+	
+	private DeviceGC              frameGC;
+	private TextureRegistry.Scope frameScope;
+	
+	/// Without Vulkan, the graph is processed and laid out but not drawn
+	public ObjectGraphComponent(ImBoolean open){
+		this.open = open;
+		canvas = null;
+	}
+	public ObjectGraphComponent(VulkanCore core, ImBoolean open, ImInt sampleEnumIndex) throws VulkanCodeException{
+		this.open = open;
+		canvas = new GraphCanvas(core, sampleEnumIndex);
+	}
 	
 	public SessionSetView.FrameData displayedFrame(){
 		return displayedFrame;
@@ -68,6 +82,8 @@ public final class ObjectGraphComponent implements UIComponent{
 			return;
 		}
 		
+		frameGC = deviceGC;
+		frameScope = tScope;
 		boolean visible = Panels.window("Object graph", open, 0, 800, 600, this::renderContent);
 		
 		if(!visible){
@@ -155,17 +171,14 @@ public final class ObjectGraphComponent implements UIComponent{
 			var highlightedPath = highlightedPath(edge);
 			var draw            = ImGui.getWindowDrawList();
 			
-			draw.pushClipRect(origin.x, origin.y, origin.x + width, origin.y + height, true);
-			
-			try{
+			if(canvas != null && frameGC != null){
+				canvas.draw(frameGC, frameScope, graph, view, highlightedPath, origin.x, origin.y, width, height);
+			}else{
 				draw.addRectFilled(origin.x, origin.y, origin.x + width, origin.y + height, ImGui.getColorU32(0.08F, 0.09F, 0.11F, 1));
-				
-				for(var retiring : graph.retiring()){
-					drawNode(draw, retiring, origin.x, origin.y, true, view, highlightedPath);
-				}
-				
-				drawNode(draw, graph.root(), origin.x, origin.y, false, view, highlightedPath);
-				
+			}
+			
+			draw.pushClipRect(origin.x, origin.y, origin.x + width, origin.y + height, true);
+			try{
 				draw.addText(
 					origin.x + 8,
 					origin.y + 8,
@@ -216,59 +229,6 @@ public final class ObjectGraphComponent implements UIComponent{
 			ImGui.endChild();
 		}finally{
 			ImGui.endPopup();
-		}
-	}
-	
-	private void drawNode(ImDrawList draw, ObjectGraph.Bubble node, float ox, float oy, boolean retiring, ObjectGraph.View view, Set<ObjectGraph.Bubble> highlightedPath){
-		float x      = ox + (float)node.x(), y = oy + (float)node.y();
-		float alpha  = retiring? Math.max(0, node.age()) : 1;
-		int   color  = color(node.color(), alpha);
-		float radius = node.radius(graph.zoom());
-		
-		for(var child : node.children()){
-			if(!child.placed()) continue;
-			
-			float cx        = ox + (float)child.x(), cy = oy + (float)child.y();
-			float dx        = cx - x, dy = cy - y;
-			float distance  = (float)Math.hypot(dx, dy);
-			float lineWidth = Math.clamp(node.age()*graph.zoom(), 1, 6);
-			
-			if(highlightedPath.contains(child)) lineWidth *= 2;
-			
-			if(child.count()>1 && distance>1){
-				float off = lineWidth*1.5F, px = -dy/distance*off, py = dx/distance*off;
-				draw.addLine(x + px, y + py, cx + px, cy + py, color, lineWidth);
-				draw.addLine(x - px, y - py, cx - px, cy - py, color, lineWidth);
-			}else{
-				draw.addLine(x, y, cx, cy, color, lineWidth);
-			}
-			
-			if(distance>1){
-				float arrow = Math.min(distance/2.5F, Math.max(4, 20*graph.zoom())), ux = dx/distance, uy = dy/distance;
-				float ax    = x + dx*0.7F, ay = y + dy*0.7F;
-				
-				draw.addTriangleFilled(
-					ax, ay, ax - ux*arrow - uy*arrow/2, ay - uy*arrow + ux*arrow/2,
-					ax - ux*arrow + uy*arrow/2, ay - uy*arrow - ux*arrow/2, color
-				);
-			}
-			drawNode(draw, child, ox, oy, retiring, view, highlightedPath);
-		}
-		
-		if(node == graph.root()){
-			float ring = Math.max(0.5F, radius*0.2F);
-			
-			draw.addCircleFilled(x, y, radius, color, 24);
-			draw.addCircle(x, y, radius + ring*1.5F, color(Color.WHITE, alpha), 24, ring);
-		}else{
-			draw.addRectFilled(x - radius, y - radius, x + radius, y + radius, color, 3);
-		}
-		
-		if(!retiring){
-			double distance = Math.hypot(node.x() - view.mouseX(), node.y() - view.mouseY());
-			if(node == graph.root() || distance<150*graph.zoom()){
-				draw.addText(x + radius + 4, y, color, node.label());
-			}
 		}
 	}
 	
@@ -345,10 +305,8 @@ public final class ObjectGraphComponent implements UIComponent{
 		return nearest;
 	}
 	
-	private static int color(Color color, float alpha){
-		return ImGui.getColorU32(color.getRed()/255F, color.getGreen()/255F, color.getBlue()/255F, alpha);
-	}
-	
 	@Override
-	public void unload(TextureRegistry.Scope tScope){ }
+	public void unload(TextureRegistry.Scope tScope) throws VulkanCodeException{
+		if(canvas != null) canvas.destroy();
+	}
 }

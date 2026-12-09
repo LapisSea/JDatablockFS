@@ -92,7 +92,7 @@ public class VulkanDisplay implements AutoCloseable{
 			
 			imHandler.addComponent(new StatsComponent(uiSettings.statsLevel));
 			imHandler.addComponent(uiSettings);
-			objectGraphComponent = new ObjectGraphComponent(uiSettings.objectGraphOpen);
+			objectGraphComponent = new ObjectGraphComponent(core, uiSettings.objectGraphOpen, uiSettings.byteGridSampleEnumIndex);
 			imHandler.addComponent(
 				byteGridComponent = new ByteGridComponent(core, uiSettings.byteGridOpen, uiSettings, uiMessages, objectGraphComponent)
 			);
