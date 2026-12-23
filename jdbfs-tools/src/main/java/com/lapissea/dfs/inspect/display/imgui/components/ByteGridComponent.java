@@ -299,7 +299,7 @@ public class ByteGridComponent extends BackbufferComponent{
 		var sceneSize = canvas != null? canvas : viewSize;
 		if(mouseOver()){
 			var io = ImGui.getIO();
-			if(io.getKeyCtrl() && io.getMouseWheel() != 0) camera.zoom(-io.getMouseWheel(), mouseX(), mouseY(), viewSize, sceneSize);
+			if(io.getKeyCtrl() && io.getMouseWheel() != 0) camera.zoom(io.getMouseWheel(), mouseX(), mouseY(), viewSize, sceneSize);
 			if(ImGui.isKeyPressed(ImGuiKey.Equal) || ImGui.isKeyPressed(ImGuiKey.KeypadAdd)){
 				camera.zoom(1, mouseX(), mouseY(), viewSize, sceneSize);
 			}
