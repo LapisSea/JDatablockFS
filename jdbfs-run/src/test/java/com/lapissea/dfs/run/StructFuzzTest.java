@@ -251,15 +251,38 @@ public final class StructFuzzTest{
 	}
 	
 	@Test
-	void fieldCounts() throws LockedFlagSet{
-		try(var ignore = ConfigDefs.PRINT_COMPILATION.temporarySet(ConfigDefs.CompLogLevel.NONE)){
-			TestUtils.randomBatch(255, (r, size) -> {
+	void fieldCounts(){
+		var sequence = new FuzzSequenceSource.LenSeed("fieldCounts".hashCode(), 255, 1);
+		var runner   = FuzzingRunner.distributed(StructFuzzTest::doFieldCounts);
+		FuzzingUtils.stableRun(Plan.start(runner, sequence), "fieldCounts");
+	}
+	
+	private static FuzzingRunner<?, ?, ?> doFieldCounts(){
+		var flag = new ConfigTools.Flag.TempFlagVal<?>[1];
+		return new FuzzingRunner<>(FuzzingStateEnv.JustRandom.of(
+			(r, size, mark) -> {
 				var gen = tryCreate(r, 1, (int)size);
 				testType(gen.withName("fields_count_" + size)
 				            .withAnnotation(Annotations.make(StructPipe.Special.class))
 				);
-			});
-		}
+			},
+			() -> {
+				try{
+					flag[0] = ConfigDefs.PRINT_COMPILATION.temporarySet(ConfigDefs.CompLogLevel.NONE);
+				}catch(LockedFlagSet e){
+					throw new RuntimeException(e);
+				}
+			},
+			() -> {
+				var def = flag[0];
+				if(def == null) return;
+				try{
+					def.close();
+				}catch(LockedFlagSet e){
+					throw new RuntimeException(e);
+				}
+			}
+		), FuzzingRunner::noopAction);
 	}
 	
 	@Test(dependsOnGroups = "earlyCheck")
