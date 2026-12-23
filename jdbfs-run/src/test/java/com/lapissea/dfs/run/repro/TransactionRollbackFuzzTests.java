@@ -15,7 +15,12 @@ import com.lapissea.dfs.objects.collections.LinkedIOList;
 import com.lapissea.dfs.run.TestUtils;
 import com.lapissea.dfs.type.IOInstance;
 import com.lapissea.dfs.type.field.annotations.IOValue;
+import com.lapissea.fuzz.FuzzConfig;
+import com.lapissea.fuzz.FuzzSequence;
+import com.lapissea.fuzz.FuzzingRunner;
+import com.lapissea.fuzz.FuzzingStateEnv;
 import com.lapissea.fuzz.distributed.master.DistributedSession;
+import org.testng.SkipException;
 import org.testng.annotations.BeforeClass;
 import org.testng.annotations.Test;
 
@@ -63,7 +68,51 @@ public class TransactionRollbackFuzzTests{
 			});
 			return;
 		}
+		if(Boolean.getBoolean("dfs.repro.local")){
+			// Whole batch on this JVM, for reproducing distributed failures with a fixed fuzz.seedMod
+			TestUtils.randomBatch(100_000, (rand, run) -> runOne(rand));
+			return;
+		}
 		TestUtils.distributedRandomBatch(100_000, (rand, run) -> runOne(rand));
+	}
+	
+	@Test
+	public void reproStick(){
+		var stick = requireStick();
+		var runner = new FuzzingRunner<RandomGenerator, Object, Exception>(
+			FuzzingStateEnv.JustRandom.of((rand, actionIndex, mark) -> runOne(rand)),
+			FuzzingRunner::noopAction
+		);
+		runner.runAndAssert(FuzzSequence.fromDataStick(stick));
+	}
+	
+	@Test
+	public void reproPrefix(){
+		var seq = FuzzSequence.fromDataStick(requireStick());
+		// Sequence seeds are base^mixMurmur64(index), recover the run's base seed from the stick.
+		// Run every sequence up to and including the stick's, like the original batch did.
+		var base   = seq.seed() ^ mixMurmur64(seq.index());
+		var runner = new FuzzingRunner<RandomGenerator, Object, Exception>(
+			FuzzingStateEnv.JustRandom.of((rand, actionIndex, mark) -> runOne(rand)),
+			FuzzingRunner::noopAction
+		);
+		var fails = runner.run(new FuzzConfig().withName("reproPrefix"), base, seq.endIndex(), seq.iterations());
+		if(!fails.isEmpty()){
+			var fail = fails.getFirst();
+			throw new AssertionError("Failed at " + fail.mark() + " in " + fail.sequence(), fail.e());
+		}
+	}
+	
+	private static String requireStick(){
+		var stick = System.getProperty("repro.stick");
+		if(stick == null) throw new SkipException("Set -Drepro.stick=<datastick> to run this repro");
+		return stick;
+	}
+	
+	private static long mixMurmur64(long z){
+		z = (z^(z >>> 33))*0xff51afd7ed558ccdL;
+		z = (z^(z >>> 33))*0xc4ceb9fe1a85ec53L;
+		return z^(z >>> 33);
 	}
 	
 	@IOValue

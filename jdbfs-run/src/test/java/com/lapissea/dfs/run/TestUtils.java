@@ -4,6 +4,8 @@ import com.lapissea.dfs.MagicID;
 import com.lapissea.dfs.core.AllocateTicket;
 import com.lapissea.dfs.core.Cluster;
 import com.lapissea.dfs.core.DataProvider;
+import com.lapissea.dfs.inspect.DBLogConnection;
+import com.lapissea.dfs.inspect.logging.LoggedMemoryUtils;
 import com.lapissea.dfs.io.IOInterface;
 import com.lapissea.dfs.io.RandomIO;
 import com.lapissea.dfs.io.impl.MemoryData;
@@ -13,8 +15,6 @@ import com.lapissea.dfs.objects.ChunkPointer;
 import com.lapissea.dfs.objects.Reference;
 import com.lapissea.dfs.objects.collections.IOList;
 import com.lapissea.dfs.objects.collections.IOMap;
-import com.lapissea.dfs.inspect.DBLogConnection;
-import com.lapissea.dfs.inspect.logging.LoggedMemoryUtils;
 import com.lapissea.dfs.run.checked.CheckIOList;
 import com.lapissea.dfs.run.checked.CheckMap;
 import com.lapissea.dfs.type.IOInstance;
@@ -261,18 +261,16 @@ public final class TestUtils{
 	}
 	
 	private static void runRandomBatch(String name, int totalTasks, FuzzingRunner<?, ?, ?> runner){
-		var conf = new FuzzConfig().withName(name);
-		// Independent loop iterations need enough batches for load balancing, including late helpers.
-		// Cap batch size to keep larger runs divisible, but avoid one network round trip per cheap action.
-		int sequenceLength = (int)Math.max(1, Math.min(1024, totalTasks/Math.max(256L, conf.maxWorkers()*16L)));
+		var conf           = new FuzzConfig().withName(name);
+		int sequenceLength = Math.clamp(totalTasks/Math.max(256L, conf.maxWorkers()*16L), 1, 1024);
 		var fails          = runner.run(conf, name.hashCode(), totalTasks, sequenceLength);
 		if(fails.isEmpty()) return;
 		var fail = fails.getFirst();
 		var mark = fail.mark();
 		if(!mark.hasAction()){
-			throw new RuntimeException("Failed fuzzing create at sequence " + mark.sequence(), fail.e());
+			throw new RuntimeException("Failed fuzzing create at sequence " + fail.sequence(), fail.e());
 		}
-		throw new RuntimeException("Failed fuzzing action at index " + mark.action() + " (sequence " + mark.sequence() + ")", fail.e());
+		throw new RuntimeException("Failed fuzzing action at index " + mark.action() + " (sequence " + fail.sequence() + ")", fail.e());
 	}
 	
 	

@@ -371,16 +371,13 @@ public final class PersistentMemoryManager implements MemoryManager{
 				zero(candidate.dataStart(), candidate.getCapacity());
 				return candidate;
 			}finally{
-				if(!consumed){
+				if(!consumed && publicationFailure == null){
 					try(var ignored = context.getSource().lockIO()){
 						boolean ownsTail = tailLock.tryLock();
 						metadataLock.lock();
 						try(var transaction = context.getSource().openIOTransaction()){
-							
-							if(publicationFailure == null){
-								release(e);
-								if(ownsTail) trimTail();
-							}
+							release(e);
+							if(ownsTail) trimTail();
 							
 							transaction.commit();
 						}catch(IOException|RuntimeException failure){
