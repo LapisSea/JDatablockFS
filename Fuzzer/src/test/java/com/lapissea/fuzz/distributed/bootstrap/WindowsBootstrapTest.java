@@ -316,7 +316,7 @@ public class WindowsBootstrapTest{
 						probedPwsh = candidate;
 						break;
 					}
-				}catch(Exception|ThreadDeath ignored){ }
+				}catch(Exception ignored){ }
 			}
 		}
 		if(probedPwsh == null) throw new SkipException("No PowerShell installation found");

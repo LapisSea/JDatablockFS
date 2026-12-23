@@ -24,7 +24,6 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
 
-import static com.lapissea.dfs.logging.Log.debug;
 import static com.lapissea.dfs.logging.Log.warn;
 import static com.lapissea.dfs.type.MemoryWalker.CONTINUE;
 import static com.lapissea.dfs.type.MemoryWalker.END;
@@ -44,7 +43,6 @@ public class DefragmentManager{
 	 * Request unmanaged roots again after done, previously held handles can refer to moved allocations. Best ran after database open
 	 */
 	public void defragment() throws IOException{
-		debug("Compacting...");
 		try{
 			scanFreeChunks(FreeFoundAction.WARN_AND_LIST);
 			mergeChains();
